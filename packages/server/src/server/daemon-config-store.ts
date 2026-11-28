@@ -42,6 +42,10 @@ interface SupportedMutableConfigPatch {
   resumeOnStartup?: boolean;
   resumePrompt?: string;
   appendSystemPrompt?: string;
+  claudeImageDowngrade?: MutableDaemonConfig["claudeImageDowngrade"];
+  idleAutoRestart?: Partial<NonNullable<MutableDaemonConfig["idleAutoRestart"]>>;
+  fileSearch?: MutableDaemonConfig["fileSearch"];
+  powershellPath?: string;
   terminalProfiles?: MutableDaemonConfig["terminalProfiles"];
   agentProfiles?: MutableDaemonConfig["agentProfiles"];
   skills?: MutableDaemonConfig["skills"];
@@ -299,6 +303,7 @@ const RELOADABLE_PATHS = [
   "daemon.autoArchiveAfterMerge",
   "daemon.enableTerminalAgentHooks",
   "daemon.appendSystemPrompt",
+  "daemon.powershellPath",
   "daemon.terminalProfiles",
   "daemon.agentProfiles",
   "app.baseUrl",
@@ -327,6 +332,7 @@ const PERSISTED_TO_MUTABLE_PATH = new Map<string, string>([
   ["daemon.autoArchiveAfterMerge", "autoArchiveAfterMerge"],
   ["daemon.enableTerminalAgentHooks", "enableTerminalAgentHooks"],
   ["daemon.appendSystemPrompt", "appendSystemPrompt"],
+  ["daemon.powershellPath", "powershellPath"],
   ["daemon.terminalProfiles", "terminalProfiles"],
   ["daemon.agentProfiles", "agentProfiles"],
   ["app.baseUrl", "app.baseUrl"],
@@ -428,11 +434,25 @@ function pickSupportedPatchFields(patch: MutableDaemonConfigPatch): SupportedMut
     ...(patch.appendSystemPrompt !== undefined
       ? { appendSystemPrompt: patch.appendSystemPrompt }
       : {}),
+    ...pickForkDaemonPatchFields(patch),
     ...(patch.terminalProfiles !== undefined ? { terminalProfiles: patch.terminalProfiles } : {}),
     ...(patch.agentProfiles !== undefined ? { agentProfiles: patch.agentProfiles } : {}),
     ...(patch.pluginsEnabled !== undefined ? { pluginsEnabled: patch.pluginsEnabled } : {}),
     ...(patch.plugins !== undefined ? { plugins: patch.plugins } : {}),
     ...(patch.features !== undefined ? { features: patch.features } : {}),
+  };
+}
+
+// Fork-only passthrough patch fields; kept in a helper so the main picker stays
+// within the lint complexity budget as upstream adds fields.
+function pickForkDaemonPatchFields(patch: MutableDaemonConfigPatch): SupportedMutableConfigPatch {
+  return {
+    ...(patch.claudeImageDowngrade !== undefined
+      ? { claudeImageDowngrade: patch.claudeImageDowngrade }
+      : {}),
+    ...(patch.idleAutoRestart !== undefined ? { idleAutoRestart: patch.idleAutoRestart } : {}),
+    ...(patch.fileSearch !== undefined ? { fileSearch: patch.fileSearch } : {}),
+    ...(patch.powershellPath !== undefined ? { powershellPath: patch.powershellPath } : {}),
   };
 }
 
@@ -587,6 +607,9 @@ export class DaemonConfigStore {
     const { previous: persistedBeforePatch, knownNext } = await this.persistConfig(
       patch,
       removedProviders,
+      // Fork fields persist their full merged state (deep-merged with defaults),
+      // matching the pre-0.5.1 fork semantics the settings cards rely on.
+      next,
     );
     const speechChanged = this.speechPersistedChanged(this.lastKnownPersisted, knownNext);
     if (configChanged) {
@@ -858,6 +881,7 @@ export class DaemonConfigStore {
   private async persistConfig(
     patch: Omit<SupportedMutableConfigPatch, "removeProviders">,
     removeProviders: readonly string[],
+    merged?: MutableDaemonConfig,
   ): Promise<{ previous: PersistedConfig; knownNext: PersistedConfig }> {
     const persisted = await loadPersistedConfigAsync(this.paseoHome, this.logger);
     const merge = (source: PersistedConfig) =>
@@ -866,6 +890,7 @@ export class DaemonConfigStore {
         patch,
         removeProviders,
         persistRelayEnabled: this.relayEnabledMutable,
+        mergedMutable: merged,
       });
     const nextPersisted = merge(persisted);
     const knownNext = merge(this.lastKnownPersisted);
@@ -879,9 +904,15 @@ function mergeMutablePatchIntoPersistedConfig(params: {
   patch: Omit<SupportedMutableConfigPatch, "removeProviders">;
   removeProviders: readonly string[];
   persistRelayEnabled: boolean;
+  mergedMutable?: MutableDaemonConfig;
 }): PersistedConfig {
-  const { persisted, patch, removeProviders, persistRelayEnabled } = params;
-  const daemon = mergeMutableDaemonPatch(persisted.daemon, patch, persistRelayEnabled);
+  const { persisted, patch, removeProviders, persistRelayEnabled, mergedMutable } = params;
+  const daemon = mergeMutableDaemonPatch(
+    persisted.daemon,
+    patch,
+    persistRelayEnabled,
+    mergedMutable,
+  );
   const agents = mergeMutableAgentPatch(persisted.agents, patch, removeProviders);
   const withSpeech = patch.features
     ? mergeSpeechSettingsPatch(persisted, patch.features)
@@ -947,6 +978,7 @@ function mergeMutableDaemonPatch(
   persistedDaemon: PersistedConfig["daemon"],
   patch: Omit<SupportedMutableConfigPatch, "removeProviders">,
   persistRelayEnabled: boolean,
+  mergedMutable?: MutableDaemonConfig,
 ): PersistedConfig["daemon"] {
   const next = { ...persistedDaemon } as NonNullable<PersistedConfig["daemon"]>;
   if (persistRelayEnabled && patch.relay?.enabled !== undefined) {
@@ -969,6 +1001,16 @@ function mergeMutableDaemonPatch(
     next.enableTerminalAgentHooks = patch.enableTerminalAgentHooks;
   }
   if (patch.appendSystemPrompt !== undefined) next.appendSystemPrompt = patch.appendSystemPrompt;
+  if (patch.claudeImageDowngrade !== undefined) {
+    next.claudeImageDowngrade = patch.claudeImageDowngrade;
+  }
+  if (patch.idleAutoRestart !== undefined) {
+    // Persist the full merged state (defaults filled in), not just the patch —
+    // partial patches must not shrink what config.json remembers.
+    next.idleAutoRestart = mergedMutable?.idleAutoRestart ?? patch.idleAutoRestart;
+  }
+  if (patch.fileSearch !== undefined) next.fileSearch = patch.fileSearch;
+  if (patch.powershellPath !== undefined) next.powershellPath = patch.powershellPath;
   if (patch.terminalProfiles !== undefined) next.terminalProfiles = patch.terminalProfiles;
   if (patch.agentProfiles !== undefined) next.agentProfiles = patch.agentProfiles;
   return Object.keys(next).length > 0 ? next : undefined;

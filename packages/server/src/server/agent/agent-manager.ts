@@ -67,6 +67,7 @@ import {
   type AgentTimelineItem,
   type AgentMetric,
   type AgentUsage,
+  type AgentSessionStats,
   type AgentRuntimeInfo,
   type ImportedTimelineEntry,
   type ImportableProviderSession,
@@ -542,6 +543,7 @@ interface ManagedAgentBase {
   lastUsage?: AgentUsage;
   /** Provider-owned session metrics, replaced whole on every provider update. */
   sessionMetrics?: AgentMetric[];
+  stats?: AgentSessionStats;
   lastError?: string;
   attention: AttentionState;
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
@@ -1815,6 +1817,7 @@ export class AgentManager {
       owner?: AgentOwner;
       background?: boolean;
       attention?: AttentionState;
+      stats?: AgentSessionStats;
     },
     resumeOptions?: AgentResumeSessionOptions,
   ): Promise<ManagedAgent> {
@@ -1861,6 +1864,7 @@ export class AgentManager {
       owner?: AgentOwner;
       background?: boolean;
       attention?: AttentionState;
+      stats?: AgentSessionStats;
     },
     resumeOptions?: AgentResumeSessionOptions,
   ): Promise<ManagedAgent> {
@@ -2102,6 +2106,7 @@ export class AgentManager {
     const preservedHistoryPrimed = existing.historyPrimed;
     const preservedLastUsage = existing.lastUsage;
     const preservedSessionMetrics = existing.sessionMetrics;
+    const preservedStats = existing.stats;
     const preservedLastError = existing.lastError;
     const preservedAttention = existing.attention;
     const handle = existing.persistence;
@@ -2187,6 +2192,7 @@ export class AgentManager {
         historyPrimed: rehydrateFromDisk ? false : preservedHistoryPrimed,
         lastUsage: preservedLastUsage,
         sessionMetrics: preservedSessionMetrics,
+        stats: preservedStats,
         lastError: preservedLastError,
         attention: preservedAttention,
         restoring: true,
@@ -2672,6 +2678,8 @@ export class AgentManager {
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
         lastUsage: undefined,
         sessionMetrics: record.sessionMetrics,
+        // The snapshot is on disk, so an archived row can still show its totals.
+        stats: record.stats,
         lastError: record.lastError ?? undefined,
         attention,
         internal: record.internal,
@@ -4706,6 +4714,7 @@ export class AgentManager {
       historyPrimed?: boolean;
       lastUsage?: AgentUsage;
       sessionMetrics?: AgentMetric[];
+      stats?: AgentSessionStats;
       lastError?: string;
       attention?: AttentionState;
       /**
@@ -4919,6 +4928,7 @@ export class AgentManager {
           historyPrimed?: boolean;
           lastUsage?: AgentUsage;
           sessionMetrics?: AgentMetric[];
+          stats?: AgentSessionStats;
           lastError?: string;
           attention?: AttentionState;
           persistence?: AgentPersistenceHandle;
@@ -4965,20 +4975,30 @@ export class AgentManager {
       foregroundTurnWaiters: new Set<ForegroundTurnWaiter>(),
       finalizedForegroundTurnIds: new Set<string>(),
       unsubscribeSession: null,
-      persistence: normalizePersistenceForConfig(
-        options?.persistence ?? session.describePersistence(),
-        config,
-      ),
+      persistence: this.resolveInitialPersistenceForRegister(options, session, config),
       historyPrimed: options?.historyPrimed ?? durableTimelineHasRows,
       lastUserMessageAt: options?.lastUserMessageAt ?? null,
       lastUsage: options?.lastUsage,
       sessionMetrics: options?.sessionMetrics,
+      stats: options?.stats,
       lastError: options?.lastError,
       attention: resolveInitialAttention(options?.attention),
       internal: config.internal ?? false,
       background: params.background,
       ...agentEntityData(options),
     } as ActiveManagedAgent;
+  }
+
+  // 抽出以控制 buildManagedAgentForRegister 的圈复杂度（persistence 默认链含两个分支）。
+  private resolveInitialPersistenceForRegister(
+    options: { persistence?: AgentPersistenceHandle } | undefined,
+    session: AgentSession,
+    config: AgentSessionConfig,
+  ) {
+    return normalizePersistenceForConfig(
+      options?.persistence ?? session.describePersistence(),
+      config,
+    );
   }
 
   private async loadCommittedTimelineSeed(
@@ -5689,6 +5709,10 @@ export class AgentManager {
         // Clients read these from the agent snapshot; the event itself is not on the wire.
         agent.sessionMetrics = sanitizeAgentMetrics(event.metrics);
         flags.shouldDispatchEvent = false;
+        this.emitState(agent);
+        return undefined;
+      case "stats_updated":
+        agent.stats = event.stats;
         this.emitState(agent);
         return undefined;
       case "mode_changed":

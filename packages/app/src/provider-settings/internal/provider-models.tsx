@@ -14,6 +14,7 @@ import {
 import { SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import { ToolbarButton, paneContentToolbarIconSize } from "@/components/ui/pane-content-toolbar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SearchField } from "@/components/ui/search-field";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
@@ -240,19 +241,31 @@ function MutedRow({ children }: { children: string }) {
 
 function DiscoveredModelRow({ model, first }: { model: AgentModelDefinition; first: boolean }) {
   return (
-    <View style={[styles.modelRow, !first && settingsStyles.rowBorder]}>
-      <Text style={styles.modelTitle} numberOfLines={1}>
-        {model.label}
-      </Text>
-      <Text style={styles.monoHint} numberOfLines={1} selectable dataSet={CODE_SURFACE_DATASET}>
-        {model.id}
-      </Text>
-      {model.description ? (
-        <Text style={styles.descriptionInline} numberOfLines={1}>
-          {model.description}
-        </Text>
-      ) : null}
-    </View>
+    <Tooltip delayDuration={250} enabledOnDesktop enabledOnMobile={false}>
+      <TooltipTrigger asChild>
+        <View style={[styles.modelRow, !first && settingsStyles.rowBorder]}>
+          <Text style={styles.modelTitle} numberOfLines={1}>
+            {model.label}
+          </Text>
+          <Text style={styles.monoHint} numberOfLines={1} selectable dataSet={CODE_SURFACE_DATASET}>
+            {model.id}
+          </Text>
+          {model.description ? (
+            <Text style={styles.descriptionInline} numberOfLines={1}>
+              {model.description}
+            </Text>
+          ) : null}
+        </View>
+      </TooltipTrigger>
+      {/* Row texts ellipsize at one line, so the tooltip carries the full values. */}
+      <TooltipContent side="top" align="start" offset={8} maxWidth={480}>
+        <Text style={styles.tooltipTitle}>{model.label}</Text>
+        <Text style={styles.tooltipId}>{model.id}</Text>
+        {model.description ? (
+          <Text style={styles.tooltipDescription}>{model.description}</Text>
+        ) : null}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -272,31 +285,39 @@ function CustomModelRow({
   const handleDelete = useCallback(() => onDelete(model.id), [model.id, onDelete]);
 
   return (
-    <View style={[styles.modelRow, !first && settingsStyles.rowBorder]}>
-      <Text style={[styles.modelTitle, styles.customModelText]} numberOfLines={1}>
-        {model.label}
-      </Text>
-      <Text
-        style={[styles.monoHint, styles.customModelText]}
-        numberOfLines={1}
-        selectable
-        dataSet={CODE_SURFACE_DATASET}
-      >
-        {model.id}
-      </Text>
-      <View style={styles.modelRowFiller} />
-      <ToolbarButton
-        label={t("settings.providers.models.removeModel", { id: model.id })}
-        onPress={handleDelete}
-        disabled={deleting}
-        compact={compact}
-      >
-        <ThemedTrash
-          size={paneContentToolbarIconSize(compact)}
-          uniProps={destructiveColorMapping}
-        />
-      </ToolbarButton>
-    </View>
+    <Tooltip delayDuration={250} enabledOnDesktop enabledOnMobile={false}>
+      <TooltipTrigger asChild>
+        <View style={[styles.modelRow, !first && settingsStyles.rowBorder]}>
+          <Text style={[styles.modelTitle, styles.customModelText]} numberOfLines={1}>
+            {model.label}
+          </Text>
+          <Text
+            style={[styles.monoHint, styles.customModelText]}
+            numberOfLines={1}
+            selectable
+            dataSet={CODE_SURFACE_DATASET}
+          >
+            {model.id}
+          </Text>
+          <View style={styles.modelRowFiller} />
+          <ToolbarButton
+            label={t("settings.providers.models.removeModel", { id: model.id })}
+            onPress={handleDelete}
+            disabled={deleting}
+            compact={compact}
+          >
+            <ThemedTrash
+              size={paneContentToolbarIconSize(compact)}
+              uniProps={destructiveColorMapping}
+            />
+          </ToolbarButton>
+        </View>
+      </TooltipTrigger>
+      <TooltipContent side="top" align="start" offset={8} maxWidth={480}>
+        <Text style={styles.tooltipTitle}>{model.label}</Text>
+        <Text style={styles.tooltipId}>{model.id}</Text>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -392,6 +413,19 @@ function AddCustomModelSheet({
 const ADD_SNAP_POINTS = ["40%"];
 
 const styles = StyleSheet.create((theme) => ({
+  tooltipTitle: {
+    fontSize: theme.fontSize.base,
+    color: theme.colors.foreground,
+  },
+  tooltipId: {
+    fontFamily: theme.fontFamily.mono,
+    fontSize: theme.fontSize.code,
+    color: theme.colors.foregroundMuted,
+  },
+  tooltipDescription: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
   // The search field sizes itself along a row.
   searchRow: {
     flexDirection: "row",

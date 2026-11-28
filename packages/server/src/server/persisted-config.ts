@@ -298,6 +298,8 @@ export const PersistedConfigSchema = z
         autoArchiveAfterMerge: z.boolean().optional(),
         enableTerminalAgentHooks: z.boolean().optional(),
         appendSystemPrompt: z.string().optional(),
+        claudeImageDowngrade: z.enum(["off", "on"]).optional(),
+        powershellPath: z.string().optional(),
         terminalProfiles: z.array(TerminalProfileSchema).optional(),
         agentProfiles: z.array(AgentProfileSchema).optional(),
         cors: z
@@ -343,6 +345,20 @@ export const PersistedConfigSchema = z
               .url()
               .optional()
               .describe("Optional public base URL for service host aliases."),
+          })
+          .strict()
+          .optional(),
+        idleAutoRestart: z
+          .object({
+            enabled: z.boolean().optional(),
+            uptimeThresholdMinutes: z.number().int().min(1).max(10080).optional(),
+            idleThresholdMinutes: z.number().int().min(1).max(1440).optional(),
+          })
+          .strict()
+          .optional(),
+        fileSearch: z
+          .object({
+            gitIgnoreOverrides: z.array(z.string().min(1)).optional(),
           })
           .strict()
           .optional(),
@@ -464,6 +480,48 @@ function normalizeSpeechProviderConfig(parsed: unknown, logger?: LoggerLike): un
     if (local) delete local.autoDownload;
   }
   return root;
+}
+
+// COMPAT(forkMetadataGenerationInstructions): fork builds before 0.18.1-local.1 kept host-wide
+// metadata instructions per artifact under agents.metadataGeneration.<title|branchName|…>.
+// Upstream 0.18 carries one host-wide `instructions` string appended to every prompt, so fold the
+// per-artifact text into one labeled block and drop the keys the strict schema would reject.
+const LEGACY_FORK_METADATA_INSTRUCTIONS = [
+  ["title", "Workspace titles"],
+  ["branchName", "Branch names"],
+  ["commitMessage", "Commit messages"],
+  ["pullRequest", "Pull request drafts"],
+] as const;
+
+export function migrateLegacyForkMetadataInstructions(parsed: unknown): unknown {
+  if (!isConfigRecord(parsed)) return parsed;
+  const metadataGeneration = configRecord(configRecord(parsed.agents)?.metadataGeneration);
+  const hasLegacy = LEGACY_FORK_METADATA_INSTRUCTIONS.some(
+    ([key]) => key in (metadataGeneration ?? {}),
+  );
+  if (!metadataGeneration || !hasLegacy) return parsed;
+  const root = structuredClone(parsed);
+  foldLegacyForkMetadataInstructions(
+    configRecord(configRecord(root.agents)?.metadataGeneration) ?? {},
+  );
+  return root;
+}
+
+function foldLegacyForkMetadataInstructions(metadataGeneration: Record<string, unknown>): void {
+  const hostInstructions = metadataGeneration.instructions;
+  const hasHostInstructions =
+    typeof hostInstructions === "string" && hostInstructions.trim() !== "";
+  if (!hasHostInstructions) {
+    const lines = LEGACY_FORK_METADATA_INSTRUCTIONS.map(([key, label]) => {
+      const instructions = configRecord(metadataGeneration[key])?.instructions;
+      const text = typeof instructions === "string" ? instructions.trim() : "";
+      return `${label}: ${text || "keep the default style above."}`;
+    });
+    metadataGeneration.instructions = lines.join("\n");
+  }
+  for (const [key] of LEGACY_FORK_METADATA_INSTRUCTIONS) {
+    delete metadataGeneration[key];
+  }
 }
 
 function normalizeSpeechSite(
@@ -616,7 +674,9 @@ function parseConfigFile(configPath: string, raw: string, logger?: LoggerLike): 
     });
   }
 
-  const result = PersistedConfigSchema.safeParse(normalizeSpeechProviderConfig(parsed, logger));
+  const result = PersistedConfigSchema.safeParse(
+    normalizeSpeechProviderConfig(migrateLegacyForkMetadataInstructions(parsed), logger),
+  );
   if (!result.success) {
     const issues = result.error.issues
       .map((i) => `  - ${i.path.join(".")}: ${i.message}`)
