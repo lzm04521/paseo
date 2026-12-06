@@ -53,7 +53,8 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # 上游 v0.19 起根 / server / cli 的 engines 要求 node >=22.16.0
+          node-version: "22"
 
       - name: Install deps
         run: npm install
@@ -66,6 +67,11 @@ jobs:
         working-directory: packages/app
         env:
           PASEO_WEB_PLATFORM: electron
+
+      # 上游 v0.19 起 build:desktop 在 web 导出后预压缩资源（Brotli/gzip）；
+      # daemon 的 web 服务在客户端带 Accept-Encoding 时优先返回 <asset>.br / .gz。
+      - name: Precompress web assets (brotli/gzip)
+        run: node scripts/precompress-assets.mjs packages/app/dist
 
       - name: Build server + cli
         run: npm run build:server:clean
