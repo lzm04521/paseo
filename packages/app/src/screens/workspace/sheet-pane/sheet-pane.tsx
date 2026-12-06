@@ -180,6 +180,8 @@ function SheetFileMenu({ path, onClose }: { path: string; onClose: () => void })
     workspaceRoot,
     // The sheet covers the Explorer.
     onRevealInFiles: onClose,
+    // fork: a file sheet's menu is its tab's menu, so it carries the "Open in VS Code" row too.
+    enableOpenInVSCode: true,
   });
   return (
     <DropdownMenu compactMode="sheet">

@@ -217,6 +217,7 @@ export function DraggableList<T>({
       windowSize={nestable ? NESTED_WINDOW_SIZE : undefined}
       extraData={extraData}
       simultaneousHandlers={simultaneousHandlers}
+      // @ts-ignore - dragGestureHostPresented is supported at runtime but missing from DraggableFlatList types
       dragGestureHostPresented={gestureHostPresented}
       dragGestureRef={attachContentDrag ? dragGestureRef : undefined}
       // Higher activation distance reduces accidental drag capture while nested

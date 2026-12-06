@@ -74,6 +74,7 @@ import { toggleDesktopSidebarsWithCheckoutIntent } from "@/utils/desktop-sidebar
 import {
   isExplorerSidebarOpen,
   openExplorerSidebarView,
+  shouldAutoRevealExplorerSidebar,
   toggleExplorerSidebar,
   useIsExplorerSidebarOpen,
 } from "@/workspace-tabs/explorer-sidebar";
@@ -203,6 +204,7 @@ import {
   closeWorkspacePane,
   closeWorkspaceTab,
   closeWorkspaceTabs,
+  protectLastAgentTab,
   useClosingWorkspaceTabIds,
   type BulkCloseScope,
 } from "@/workspace-tabs/close";
@@ -1310,6 +1312,36 @@ function WorkspaceScreenContent({
   });
   const lastMainPaneId = lastMainPaneRef.current.paneId;
   const hasHydratedWorkspaceLayoutStore = useWorkspaceLayoutStoreHydrated();
+  const autoOpenExplorerSidebar = useSettings((settings) => settings.autoOpenExplorerSidebar);
+  const autoOpenExplorerSidebarView = useSettings(
+    (settings) => settings.autoOpenExplorerSidebarView,
+  );
+  useEffect(() => {
+    // The preference re-arms on every workspace open (mount or key switch) and
+    // after the persisted layouts hydrate; it never closes an open sidebar.
+    // Revealing through the configured view lands the Explorer on that tab.
+    if (
+      !shouldAutoRevealExplorerSidebar({
+        enabled: autoOpenExplorerSidebar,
+        hydrated: hasHydratedWorkspaceLayoutStore,
+        isCompact: isMobile,
+        workspaceKey: persistenceKey,
+      })
+    ) {
+      return;
+    }
+    openExplorerSidebarView({
+      isCompact: isMobile,
+      workspaceKey: persistenceKey,
+      view: autoOpenExplorerSidebarView,
+    });
+  }, [
+    autoOpenExplorerSidebar,
+    autoOpenExplorerSidebarView,
+    hasHydratedWorkspaceLayoutStore,
+    isMobile,
+    persistenceKey,
+  ]);
   const workspaceSetupStatus = getWorkspaceSetupStatus(workspaceDescriptor);
   const claimFailedSetupSurface = useWorkspaceSetupStore((state) => state.claimFailedSetupSurface);
   const supportsSetupObservation = useHostFeature(normalizedServerId, "workspaceSetupObservation");
@@ -1338,6 +1370,7 @@ function WorkspaceScreenContent({
     [openTab],
   );
   const openInSidePane = useSettings((settings) => settings.openInSidePane);
+  const explorerFileOpenMode = useSettings((settings) => settings.explorerFileOpenMode);
   const pullRequestOpenLocation = useSettings((settings) => settings.pullRequestOpenLocation);
   const selectWorkspaceTabInPane = useWorkspaceLayoutStore((state) => state.selectTabInPane);
   const sheets = useWorkspaceLayoutStore((state) =>
@@ -1877,11 +1910,17 @@ function WorkspaceScreenContent({
 
   const handleCloseTabById = useCallback(
     async (tabId: string) => {
+      // fork: 禁止关闭 workspace 内最后一个对话 tab（其他类型 tab 照常关闭）。
+      const closingTab = uiTabs.find((tab) => tab.tabId === tabId);
+      if (closingTab && protectLastAgentTab(uiTabs, [closingTab]).protectedAgentTabId) {
+        toast.show(t("workspace.tabs.toasts.cannotCloseLastAgent"), { variant: "warning" });
+        return;
+      }
       if (persistenceKey && (await closeWorkspaceTab(persistenceKey, tabId))) {
         clearCloseHover([tabId]);
       }
     },
-    [clearCloseHover, persistenceKey],
+    [clearCloseHover, persistenceKey, t, toast, uiTabs],
   );
 
   const handleCopyAgentId = useCallback(
@@ -2032,12 +2071,22 @@ function WorkspaceScreenContent({
       if (!persistenceKey) {
         return;
       }
-      const tabIds = tabsToClose.map((tab) => tab.tabId);
+      // fork: 批量关闭会清空全部对话 tab 时保留最后一个、其余照常关闭；
+      // 没有其他 tab 可关时提示并中止（与 v0.18.1 及之前的行为一致）。
+      const { protectedAgentTabId, remainingTabsToClose } = protectLastAgentTab(
+        uiTabs,
+        tabsToClose,
+      );
+      if (protectedAgentTabId && remainingTabsToClose.length === 0) {
+        toast.show(t("workspace.tabs.toasts.cannotCloseLastAgent"), { variant: "warning" });
+        return;
+      }
+      const tabIds = remainingTabsToClose.map((tab) => tab.tabId);
       if (await closeWorkspaceTabs(persistenceKey, tabIds, scope)) {
         clearCloseHover(tabIds);
       }
     },
-    [clearCloseHover, persistenceKey],
+    [clearCloseHover, persistenceKey, t, toast, uiTabs],
   );
 
   const handleCloseTabsToLeftInPane = useCallback(
@@ -2101,11 +2150,21 @@ function WorkspaceScreenContent({
       const closingIds = workspaceLayout
         ? (findPaneById(workspaceLayout.root, paneId)?.tabIds ?? [])
         : [];
+      // fork: 关闭 pane 会一并带走 workspace 的最后一个对话 tab 时，与其他关闭入口一样拦下。
+      // 上游 v0.19 起关闭 pane 直接走模块级 closeWorkspacePane，不再经过批量关闭处理器。
+      const closingTabs = closingIds.flatMap((tabId) => {
+        const tab = uiTabs.find((candidate) => candidate.tabId === tabId);
+        return tab ? [tab] : [];
+      });
+      if (protectLastAgentTab(uiTabs, closingTabs).protectedAgentTabId) {
+        toast.show(t("workspace.tabs.toasts.cannotCloseLastAgent"), { variant: "warning" });
+        return;
+      }
       if (await closeWorkspacePane(persistenceKey, paneId)) {
         clearCloseHover(closingIds);
       }
     },
-    [clearCloseHover, persistenceKey, workspaceLayout],
+    [clearCloseHover, persistenceKey, t, toast, uiTabs, workspaceLayout],
   );
 
   const handleWorkspacePanelOpenAction = useCallback(
@@ -2649,16 +2708,29 @@ function WorkspaceScreenContent({
         },
         onOpenPreferredTarget: (target, source) => {
           if (!persistenceKey) return;
-          openPreferredWorkspacePreview({
-            workspaceKey: persistenceKey,
-            serverId: normalizedServerId,
-            workspaceId: normalizedWorkspaceId,
-            explorerSidebarPaneId,
-            lastMainPaneId,
-            target,
-            source,
-            preferences: openInSidePane,
-          });
+          // "tab" mode skips preview-tab reuse: an open file is revealed, a new
+          // file gets its own tab instead of replacing the pane's preview.
+          const tabId =
+            explorerFileOpenMode === "tab" && target.kind === "file"
+              ? openPreferredWorkspaceTarget({
+                  workspaceKey: persistenceKey,
+                  target,
+                  source,
+                  preferences: openInSidePane,
+                })
+              : openPreferredWorkspacePreview({
+                  workspaceKey: persistenceKey,
+                  serverId: normalizedServerId,
+                  workspaceId: normalizedWorkspaceId,
+                  explorerSidebarPaneId,
+                  lastMainPaneId,
+                  target,
+                  source,
+                  preferences: openInSidePane,
+                });
+          // v0.13 dropped the tab-level fileNavigationRevision bump; the file panel
+          // re-handles line targets internally, so only pane navigation remains.
+          if (tabId) navigateToTabId(tabId);
         },
         onOpenTargetToSide:
           canRenderDesktopPaneSplits &&
@@ -2709,6 +2781,7 @@ function WorkspaceScreenContent({
       canRenderDesktopPaneSplits,
       openImportSheet,
       openInSidePane,
+      explorerFileOpenMode,
       revealWorkspaceChildTab,
       persistenceKey,
       replaceWorkspaceTabTarget,
@@ -3123,6 +3196,7 @@ function WorkspaceScreenContent({
             createTerminalDisabled={createTerminalDisabled}
             importAgentDisabled={!canOpenImportSheet}
             copyPathDisabled={!workspaceDirectory}
+            onCreateTerminal={handleCreateTerminal}
             onCreateTerminalWithProfile={handleCreateTerminalWithProfile}
             onCreateBrowser={handleCreateBrowserTab}
             onOpenImportSheet={openImportSheet}
@@ -3146,6 +3220,7 @@ function WorkspaceScreenContent({
       handleCopyBranchName,
       handleCopyWorkspacePath,
       handleCreateBrowserTab,
+      handleCreateTerminal,
       handleCreateTerminalWithProfile,
       handleOpenSetupTab,
       isMobile,

@@ -7,6 +7,7 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { FieldTrigger } from "@/screens/new-workspace/form/field-trigger";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { shortenPath } from "@/utils/shorten-path";
+import { i18n } from "@/i18n/i18next";
 import { buildSuggestedParentDirectories } from "./options";
 import { useDirectorySearch } from "./searches";
 
@@ -60,7 +61,8 @@ export function LocationField({
         (option): ComboboxOption => ({
           id: option.path,
           label: shortenPath(option.path),
-          description: option.kind === "path" ? "Use this folder" : undefined,
+          description:
+            option.kind === "path" ? i18n.t("addProjectFlow.ui.location.useThisFolder") : undefined,
           kind: "directory",
         }),
       ),
@@ -80,8 +82,8 @@ export function LocationField({
       <FieldTrigger
         ref={anchorRef}
         variant="field"
-        label="Location"
-        accessibilityLabel="Project location"
+        label={i18n.t("addProjectFlow.ui.location.label")}
+        accessibilityLabel={i18n.t("addProjectFlow.ui.location.accessibility")}
         icon={locationIcon}
         value={shortenPath(destination)}
         onPress={handleOpen}
@@ -96,9 +98,14 @@ export function LocationField({
         remoteSearch
         remoteSearchPending={awaitingOptions}
         onSearchQueryChange={setQuery}
-        searchPlaceholder="Search folders or enter a path"
-        emptyText={search.error ?? (search.pending ? "Searching..." : "No matching folders")}
-        title="Location"
+        searchPlaceholder={i18n.t("addProjectFlow.ui.location.searchPlaceholder")}
+        emptyText={
+          search.error ??
+          (search.pending
+            ? i18n.t("addProjectFlow.ui.searching")
+            : i18n.t("addProjectFlow.ui.location.noMatching"))
+        }
+        title={i18n.t("addProjectFlow.ui.location.title")}
         open={open}
         onOpenChange={handleOpenChange}
         anchorRef={anchorRef}
