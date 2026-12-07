@@ -37,6 +37,8 @@ import { LocalDaemonSection } from "@/desktop/components/desktop-updates-section
 import { ConnectedDevicesView } from "@/devices";
 import { useActiveRefusalHost } from "@/hosts/host-refusal-sheet-state";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
+import { ClaudeImageDowngradeCard } from "@/screens/settings/claude-image-downgrade-card";
+import { IdleAutoRestartCard } from "./idle-auto-restart-card";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { useHostFeature } from "@/runtime/host-features";
 import {
@@ -282,6 +284,8 @@ export function HostToolsPage({ serverId }: { serverId: string }) {
             <SettingsCard testID="host-page-inject-mcp-card">
               <HostAgentToolsRow serverId={serverId} />
             </SettingsCard>
+            <ClaudeImageDowngradeCard serverId={serverId} />
+            <FileSearchDefaultsCard serverId={serverId} />
           </SettingsSection>
         </>
       ) : (
@@ -430,6 +434,7 @@ export function HostDaemonPage({ serverId }: { serverId: string }) {
 
       <SettingsSection title={t("settings.host.daemon.dangerZone")}>
         <RestartDaemonCard host={host} />
+        <IdleAutoRestartCard serverId={host.serverId} />
       </SettingsSection>
     </View>
   );
@@ -968,6 +973,197 @@ function AppendSystemPromptRow({ serverId }: { serverId: string }) {
 // Terminal Profiles
 // ---------------------------------------------------------------------------
 
+function PowerShellPathCard({ serverId }: { serverId: string }) {
+  const { t } = useTranslation();
+  const isConnected = useHostRuntimeIsConnected(serverId);
+  const { config, patchConfig } = useDaemonConfig(serverId);
+  const persistedPath = config?.powershellPath ?? "";
+  const [draft, setDraft] = useState(persistedPath);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(persistedPath);
+  }, [persistedPath]);
+
+  const trimmedDraft = draft.trim();
+  const hasChanges = trimmedDraft !== persistedPath;
+
+  const handleSave = useCallback(() => {
+    if (!hasChanges || isSaving) return;
+    setIsSaving(true);
+    void patchConfig({ powershellPath: trimmedDraft })
+      .catch((error) => {
+        console.error("[HostPage] Failed to save powershell path", error);
+        Alert.alert(
+          t("common.errors.unableToSave"),
+          error instanceof Error ? error.message : String(error),
+        );
+      })
+      .finally(() => setIsSaving(false));
+  }, [hasChanges, isSaving, patchConfig, t, trimmedDraft]);
+
+  if (!isConnected) return null;
+
+  return (
+    <View style={settingsStyles.card} testID="host-page-powershell-path-card">
+      <View style={settingsStyles.row}>
+        <View style={settingsStyles.rowContent}>
+          <Text style={settingsStyles.rowTitle}>
+            {t("settings.host.terminalProfiles.powershellPathTitle")}
+          </Text>
+          <Text style={settingsStyles.rowHint}>
+            {t("settings.host.terminalProfiles.powershellPathHint")}
+          </Text>
+        </View>
+        <Button
+          variant="outline"
+          size="sm"
+          onPress={handleSave}
+          disabled={!hasChanges || isSaving}
+          testID="host-page-powershell-path-save"
+        >
+          {t("settings.host.terminalProfiles.powershellPathSave")}
+        </Button>
+      </View>
+      {/* 上游 v0.20 起表单输入统一走 FormTextInput（裸 EditingTextInput 被 lint 禁止）。 */}
+      <FormTextInput
+        appearance="flush"
+        testID="host-page-powershell-path-input"
+        accessibilityLabel={t("settings.host.terminalProfiles.powershellPathTitle")}
+        initialValue={draft}
+        onChangeText={setDraft}
+        placeholder={t("settings.host.terminalProfiles.powershellPathPlaceholder")}
+        autoCapitalize="none"
+        autoCorrect={false}
+      />
+    </View>
+  );
+}
+
+function FileSearchDefaultsCard({ serverId }: { serverId: string }) {
+  const { t } = useTranslation();
+  const isConnected = useHostRuntimeIsConnected(serverId);
+  const { config, patchConfig } = useDaemonConfig(serverId);
+  // Daemon-level global default. An explicit array, including empty, fully replaces the built-in
+  // DEFAULT_GIT_IGNORE_PATH_OVERRIDES; absent falls back to it.
+  const persisted = config?.fileSearch?.gitIgnoreOverrides ?? [];
+  const persistedText = persisted.join("\n");
+  const [draft, setDraft] = useState(persistedText);
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const header = useMemo<SheetHeader>(
+    () => ({ title: t("settings.host.fileSearch.defaults.sheetTitle") }),
+    [t],
+  );
+
+  useEffect(() => {
+    setDraft(persistedText);
+  }, [persistedText]);
+
+  const hasChanges = draft !== persistedText;
+
+  const handleOpen = useCallback(() => {
+    setDraft(persistedText);
+    setIsEditing(true);
+  }, [persistedText]);
+
+  const handleClose = useCallback(() => {
+    if (isSaving) return;
+    setDraft(persistedText);
+    setIsEditing(false);
+  }, [isSaving, persistedText]);
+
+  const handleSave = useCallback(() => {
+    setIsSaving(true);
+    const gitIgnoreOverrides = draft
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    void patchConfig({ fileSearch: { gitIgnoreOverrides } })
+      .then(() => {
+        setIsEditing(false);
+        return;
+      })
+      .catch((error) => {
+        console.error("[HostPage] Failed to save file search overrides", error);
+      })
+      .finally(() => setIsSaving(false));
+  }, [draft, patchConfig]);
+
+  const handleReset = useCallback(() => {
+    setDraft(persistedText);
+  }, [persistedText]);
+
+  if (!isConnected) return null;
+
+  return (
+    <>
+      <View style={settingsStyles.card} testID="host-page-file-search-defaults-card">
+        <View style={settingsStyles.row}>
+          <View style={settingsStyles.rowContent}>
+            <Text style={settingsStyles.rowTitle}>
+              {t("settings.host.fileSearch.defaults.title")}
+            </Text>
+            <Text style={settingsStyles.rowHint}>
+              {t("settings.host.fileSearch.defaults.hint")}
+            </Text>
+          </View>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={handleOpen}
+            testID="host-page-file-search-defaults-edit"
+          >
+            {t("settings.host.fileSearch.defaults.edit")}
+          </Button>
+        </View>
+      </View>
+
+      {isEditing ? (
+        <AdaptiveModalSheet
+          header={header}
+          visible
+          onClose={handleClose}
+          testID="host-page-file-search-defaults-sheet"
+          desktopMaxWidth={560}
+        >
+          <FormTextInput
+            multiline
+            numberOfLines={4}
+            testID="host-page-file-search-defaults-input"
+            accessibilityLabel={t("settings.host.fileSearch.defaults.accessibilityLabel")}
+            initialValue={draft}
+            onChangeText={setDraft}
+            placeholder={t("settings.host.fileSearch.defaults.placeholder")}
+          />
+          <View style={styles.appendPromptActions}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onPress={handleReset}
+              disabled={!hasChanges || isSaving}
+              testID="host-page-file-search-defaults-reset"
+            >
+              {t("settings.host.fileSearch.defaults.reset")}
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              onPress={handleSave}
+              disabled={!hasChanges || isSaving}
+              testID="host-page-file-search-defaults-save"
+            >
+              {isSaving
+                ? t("settings.host.fileSearch.defaults.saving")
+                : t("settings.host.fileSearch.defaults.save")}
+            </Button>
+          </View>
+        </AdaptiveModalSheet>
+      ) : null}
+    </>
+  );
+}
+
 function generateProfileId(): string {
   return `profile_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
 }
@@ -1320,6 +1516,7 @@ export function HostTerminalsPage({ serverId }: { serverId: string }) {
         <EnableTerminalAgentHooksCard serverId={serverId} />
       </SettingsSection>
       <TerminalProfilesSection serverId={serverId} />
+      <PowerShellPathCard serverId={serverId} />
     </View>
   );
 }

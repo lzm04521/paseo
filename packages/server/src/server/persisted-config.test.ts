@@ -17,6 +17,7 @@ import { describe, expect, test } from "vitest";
 import {
   loadPersistedConfig,
   loadPersistedConfigAsync,
+  migrateLegacyForkMetadataInstructions,
   PersistedConfigSchema,
   readPersistedConfig,
   savePersistedConfig,
@@ -1114,5 +1115,55 @@ test.each([
   expect(parsed.agents?.providers?.[provider]).toEqual({
     ...overrides,
     ...(binary === provider ? {} : { command }),
+  });
+});
+
+describe("legacy fork per-artifact metadata instructions", () => {
+  test("folds a title-only legacy config into the single host instructions on load", () => {
+    const home = createTempHome();
+    try {
+      writeFileSync(
+        path.join(home, "config.json"),
+        JSON.stringify({
+          agents: {
+            metadataGeneration: {
+              providers: [],
+              title: { instructions: "始终使用简体中文生成简短任务标题。" },
+            },
+          },
+        }),
+      );
+      const config = readPersistedConfig(home);
+      expect(config.agents?.metadataGeneration).toEqual({
+        providers: [],
+        instructions:
+          "Workspace titles: 始终使用简体中文生成简短任务标题。\n" +
+          "Branch names: keep the default style above.\n" +
+          "Commit messages: keep the default style above.\n" +
+          "Pull request drafts: keep the default style above.",
+      });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps existing host instructions and only drops the legacy keys", () => {
+    expect(
+      migrateLegacyForkMetadataInstructions({
+        agents: {
+          metadataGeneration: { instructions: "Titles in Spanish.", title: { instructions: "x" } },
+        },
+      }),
+    ).toEqual({
+      agents: { metadataGeneration: { instructions: "Titles in Spanish." } },
+    });
+  });
+
+  test("leaves a config without legacy keys as-is", () => {
+    const parsed = {
+      agents: { metadataGeneration: { providers: [], instructions: "Terse." } },
+    };
+    expect(migrateLegacyForkMetadataInstructions(parsed)).toEqual(parsed);
+    expect(migrateLegacyForkMetadataInstructions({})).toEqual({});
   });
 });

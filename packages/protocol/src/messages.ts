@@ -286,6 +286,26 @@ const MutableRelayConfigSchema = z
   })
   .passthrough();
 
+const MutableFileSearchConfigSchema = z
+  .object({
+    gitIgnoreOverrides: z.array(z.string().trim().min(1)).optional(),
+  })
+  .passthrough();
+
+export const DEFAULT_IDLE_AUTO_RESTART_CONFIG = {
+  enabled: false,
+  uptimeThresholdMinutes: 240,
+  idleThresholdMinutes: 10,
+} as const;
+
+const MutableIdleAutoRestartConfigSchema = z
+  .object({
+    enabled: z.boolean(),
+    uptimeThresholdMinutes: z.number().int().min(1).max(10080),
+    idleThresholdMinutes: z.number().int().min(1).max(1440),
+  })
+  .passthrough();
+
 export const MutableDaemonConfigSchema = z
   .object({
     // COMPAT(relayConfig): added in v0.2.6, remove after 2027-01-31 when old daemons are unsupported.
@@ -330,6 +350,7 @@ export const MutableDaemonConfigSchema = z
     resumeOnStartup: z.boolean().optional(),
     resumePrompt: z.string().optional(),
     appendSystemPrompt: z.string().default(""),
+    claudeImageDowngrade: z.enum(["off", "on"]).default("off"),
     terminalProfiles: z.array(TerminalProfileSchema).optional(),
     agentProfiles: z.array(AgentProfileSchema).optional(),
     skills: z.object({ selection: AgentSkillSelectionSchema.optional() }).optional(),
@@ -338,6 +359,9 @@ export const MutableDaemonConfigSchema = z
     // COMPAT(speechSettings): added in v0.12.0, optional because older daemons omit it.
     features: SpeechSettingsSchema.optional(),
     envOverrides: z.record(z.string(), z.string()).optional(),
+    fileSearch: MutableFileSearchConfigSchema.optional(),
+    idleAutoRestart: MutableIdleAutoRestartConfigSchema.optional(),
+    powershellPath: z.string().optional(),
   })
   .passthrough();
 
@@ -362,11 +386,15 @@ export const MutableDaemonConfigPatchSchema = z
     resumeOnStartup: z.boolean().optional(),
     resumePrompt: z.string().optional(),
     appendSystemPrompt: z.string().optional(),
+    claudeImageDowngrade: z.enum(["off", "on"]).optional(),
     terminalProfiles: z.array(TerminalProfileSchema).optional(),
     agentProfiles: z.array(AgentProfileSchema).optional(),
     pluginsEnabled: z.boolean().optional(),
     plugins: z.record(PluginIdSchema, PluginSourceSchema).optional(),
     features: SpeechSettingsPatchSchema.optional(),
+    fileSearch: MutableFileSearchConfigSchema.optional(),
+    idleAutoRestart: MutableIdleAutoRestartConfigSchema.partial().optional(),
+    powershellPath: z.string().optional(),
   })
   .partial()
   .passthrough();
@@ -388,6 +416,7 @@ import type {
   ToolCallDetail,
   ToolCallTimelineItem,
   AgentUsage,
+  AgentSessionStats,
   JsonValue,
 } from "./agent-types.js";
 
@@ -424,10 +453,26 @@ const AgentSelectOptionSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
+// `.string()`, not `z.enum`: a newer daemon may send codes this client has never seen,
+// and an unknown value must not fail validation of the whole message.
+const AgentProviderNoticeCodeSchema = z.string();
+
 const AgentProviderNoticeSchema: z.ZodType<AgentProviderNotice> = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("info"), message: z.string() }),
-  z.object({ type: z.literal("warning"), message: z.string() }),
-  z.object({ type: z.literal("error"), message: z.string() }),
+  z.object({
+    type: z.literal("info"),
+    message: z.string(),
+    code: AgentProviderNoticeCodeSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("warning"),
+    message: z.string(),
+    code: AgentProviderNoticeCodeSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("error"),
+    message: z.string(),
+    code: AgentProviderNoticeCodeSchema.optional(),
+  }),
 ]);
 
 export const AgentFeatureToggleSchema = z.object({
@@ -577,6 +622,37 @@ export const AgentMetricSchema: z.ZodType<AgentMetric> = z.object({
   label: z.string(),
   value: z.string(),
   tone: z.enum(["default", "ok", "warning", "danger"]).optional(),
+});
+
+const AgentSessionStatsSchema: z.ZodType<AgentSessionStats> = z.object({
+  sessionInputTokens: z.number().optional(),
+  sessionCachedInputTokens: z.number().optional(),
+  sessionOutputTokens: z.number().optional(),
+  sessionCacheWriteTokens: z.number().optional(),
+  sessionTotalCostUsd: z.number().optional(),
+  requestCount: z.number().optional(),
+  turnCount: z.number().optional(),
+  lastGenTokensPerSec: z.number().optional(),
+  lastFirstTokenLatencyMs: z.number().optional(),
+  lastRequestDurationMs: z.number().optional(),
+  lastTurnDurationMs: z.number().optional(),
+  cacheHitRate: z.number().optional(),
+  toolCallTotal: z.number().optional(),
+  toolCallErrors: z.number().optional(),
+  toolCalls: z
+    .array(z.object({ tool: z.string(), count: z.number(), errors: z.number() }))
+    .optional(),
+  subagents: z
+    .array(
+      z.object({
+        agentId: z.string(),
+        label: z.string().optional(),
+        inputTokens: z.number().optional(),
+        outputTokens: z.number().optional(),
+        running: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 
 const McpStdioServerConfigSchema = z.object({
@@ -947,6 +1023,12 @@ export const AgentStreamEventPayloadSchema = z.discriminatedUnion("type", [
     usage: AgentUsageSchema.optional(),
     metrics: z.array(AgentMetricSchema).optional(),
   }),
+  // COMPAT(agentSessionStats): added in v0.10.2, remove gate after 2027-03-30.
+  z.object({
+    type: z.literal("stats_updated"),
+    provider: AgentProviderSchema,
+    stats: AgentSessionStatsSchema,
+  }),
   z.object({
     type: z.literal("turn_failed"),
     provider: AgentProviderSchema,
@@ -1060,6 +1142,8 @@ export const AgentSnapshotPayloadSchema = z.object({
   usageScopeKey: z.string().optional(),
   lastUsage: AgentUsageSchema.optional(),
   sessionMetrics: z.array(AgentMetricSchema).optional(),
+  // COMPAT(agentSessionStats): added in v0.10.2, remove gate after 2027-03-30.
+  stats: AgentSessionStatsSchema.optional(),
   lastError: z.string().optional(),
   title: z.string().nullable(),
   labels: z.record(z.string(), z.string()).default({}),
@@ -4310,6 +4394,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceSetupRun: z.boolean().optional(),
         // COMPAT(workspaceTerminals): added in v0.8.0, remove gate after 2027-09-05.
         workspaceTerminals: z.boolean().optional(),
+        // COMPAT(agentSessionStats): added in v0.10.2, remove gate after 2027-03-30.
+        agentSessionStats: z.boolean().optional(),
         // COMPAT(checkoutForgeSetAutoMerge): added in v0.2.0-beta.1. Remove the
         // feature gate and checkoutGithubSetAutoMerge fallback after 2027-01-17
         // once the supported daemon floor is >= v0.2.0.
@@ -6029,6 +6115,7 @@ export const DaemonGetStatusResponseSchema = z.object({
       pid: z.number(),
       nodePath: z.string(),
       startedAt: z.string().nullable().optional(),
+      idleSince: z.string().nullable().optional(),
       listen: z.string().nullable(),
       tailscale: TailscaleStatusSchema.optional(),
       extraListeners: z.array(ExtraListenerStatusSchema).optional(),

@@ -45,7 +45,6 @@ import {
   resolveWindowBounds,
   setupWindowResizeEvents,
   setupWindowStatePersistence,
-  setupDefaultContextMenu,
   buildStandardContextMenuItems,
 } from "./window/window-manager.js";
 import { setupDarwinCompositorWatchdog } from "./window/compositor-watchdog/index.js";
@@ -946,13 +945,11 @@ async function createWindow(
   if (windowStateStore) {
     setupWindowStatePersistence(mainWindow, windowStateStore);
   }
-  setupDefaultContextMenu(mainWindow, {
-    onOpenLink: (url) => {
-      void externalUrlOpener.open(url, { parentWindow: mainWindow }).catch((error) => {
-        log.warn("[window] failed to open context menu link", error);
-      });
-    },
-  });
+  // No main-window context menu: the app renders its own menus via the
+  // ContextMenu component, and the standard copy/paste/select-all popup is
+  // suppressed globally (see also public/index.html). Use keyboard shortcuts
+  // (Ctrl+C/V/X/A) for text clipboard and selection on the main window.
+  // 导航守卫同时拦下拖放文件触发的 file:// 跳转（上游 v0.20 的统一链接处理）。
   mainWindow.webContents.on("will-navigate", (event, url) => {
     externalUrlOpener.handleWillNavigate(
       event,

@@ -9,6 +9,7 @@ import { useIsMobilePanelActive } from "@/mobile-panels/provider";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
 import { RetainedPanelActivity } from "@/components/retained-panel";
 import { resolveExplorerSidebarWidth } from "@/components/explorer-sidebar-layout";
+import { useSettings } from "@/hooks/use-settings";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { useExplorerGeometry } from "./geometry";
 import type { ExplorerFrameProps } from "./frame-props";
@@ -35,11 +36,15 @@ function ExplorerFrameBase({
   const storedWidth = useWorkspaceLayoutStore(
     (state) => state.explorerSidebarWidthByWorkspace[persistenceKey],
   );
+  const explorerSidebarWidthRatio = useSettings(
+    (settings) => settings.explorerSidebarWidthPercent / 100,
+  );
   const resize = useWorkspaceLayoutStore((state) => state.resizeExplorerSidebar);
   const resolvedWidth = resolveExplorerSidebarWidth({
     requestedWidth: storedWidth,
     containerWidth,
     minWidth,
+    defaultWidthRatio: explorerSidebarWidthRatio,
   });
   const onResize = useCallback(
     (width: number) => {
