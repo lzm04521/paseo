@@ -8,6 +8,7 @@ import { useFileExplorerActions } from "@/hooks/use-file-explorer-actions";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { useOpenInVSCode } from "@/workspace/open-in-editor/use-open-in-vscode";
 import {
   hasDesktopDefaultAppBridge,
   openDesktopTarget,
@@ -42,12 +43,18 @@ export function useWorkspaceFileActions({
   workspaceId,
   workspaceRoot,
   onRevealInFiles,
+  enableOpenInVSCode = false,
 }: {
   serverId: string;
   workspaceId?: string | null;
   workspaceRoot: string;
   /** Runs before the Explorer opens, so a sheet covering it can close. */
   onRevealInFiles?: () => void;
+  /**
+   * fork: add the file-level "Open in VS Code" row. Only the menus that have always carried it
+   * (a file tab's menu, in a pane or a sheet) opt in; the Explorer keeps its own row.
+   */
+  enableOpenInVSCode?: boolean;
 }): WorkspaceFileCommands {
   const { t } = useTranslation();
   const toast = useToast();
@@ -57,6 +64,9 @@ export function useWorkspaceFileActions({
   const { targets } = useDesktopOpenTargets({ isLocalExecution: isLocalDaemon });
   const fileManager = targets.find((target) => target.kind === "file-manager");
   const canOpenInDefaultApp = isLocalDaemon && hasDesktopDefaultAppBridge();
+  // fork: file-level "Open in VS Code" entry (desktop only, local daemon only).
+  const { isAvailable: vscodeTargetAvailable, open: openInVSCodeFile } = useOpenInVSCode();
+  const canOpenInVSCode = enableOpenInVSCode && isLocalDaemon && vscodeTargetAvailable;
   const downloadFile = useFileDownload({ serverId, workspaceId, workspaceRoot: root });
   const { revealEntry } = useFileExplorerActions({ serverId, workspaceId, workspaceRoot: root });
 
@@ -67,11 +77,21 @@ export function useWorkspaceFileActions({
         fileManager: fileManager
           ? {
               name: fileManager.label,
-              reveal: (filePath) =>
-                openDesktopTarget({ editorId: fileManager.id, workspacePath: root, filePath }),
+              // fork: a directory opens itself (like the VS Code action); only files are
+              // revealed inside their containing folder. Passing a directory as filePath
+              // resolves to its parent in both the Opus and shell.showItemInFolder paths.
+              reveal: (filePath, kind) =>
+                openDesktopTarget(
+                  kind === "directory"
+                    ? { editorId: fileManager.id, workspacePath: filePath }
+                    : { editorId: fileManager.id, workspacePath: root, filePath },
+                ),
             }
           : null,
         defaultApp: canOpenInDefaultApp ? openInDesktopDefaultApp : null,
+        openInVSCode: canOpenInVSCode
+          ? (filePath) => openInVSCodeFile({ workspacePath: root, filePath })
+          : null,
         writeClipboard: async (text) => {
           await Clipboard.setStringAsync(text);
         },
@@ -96,10 +116,12 @@ export function useWorkspaceFileActions({
       }),
     [
       canOpenInDefaultApp,
+      canOpenInVSCode,
       downloadFile,
       fileManager,
       isCompact,
       onRevealInFiles,
+      openInVSCodeFile,
       revealEntry,
       root,
       serverId,

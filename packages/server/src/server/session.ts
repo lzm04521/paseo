@@ -88,6 +88,10 @@ import type {
 } from "../terminal/terminal-manager.js";
 import type { TerminalSession } from "../terminal/terminal.js";
 import { TerminalSessionController } from "../terminal/terminal-session-controller.js";
+import {
+  BUILTIN_POWERSHELL_COMMAND,
+  resolveBuiltinPowerShellCommand,
+} from "../terminal/powershell.js";
 import type { TerminalActivity } from "@getpaseo/protocol/terminal-activity";
 import {
   type BinaryFrame,
@@ -708,6 +712,8 @@ export interface SessionOptions {
     password: string | null;
     currentPassword?: string;
   }) => Promise<{ passwordConfigured: boolean; disconnectedSessionCount: number }>;
+  getIdleRestartIdleSince?: () => number | null;
+  getIdleRestartStartedAt?: () => number | null;
 }
 
 export type SessionLifecycleIntent =
@@ -1073,6 +1079,8 @@ export class Session {
       daemonVersion,
       daemonRuntimeConfig,
       getWebSocketRuntimeMetrics,
+      getIdleRestartIdleSince,
+      getIdleRestartStartedAt,
     } = options;
     this.browserToolsBroker = options.browserToolsBroker;
     this.createNetworkTunnelTicket = createNetworkTunnelTicket;
@@ -1367,6 +1375,8 @@ export class Session {
         "Terminal directories": this.terminalController.getMetrics().directorySubscriptionCount,
         "Terminal output": this.terminalController.getMetrics().streamSubscriptionCount,
       }),
+      getIdleRestartIdleSince,
+      getIdleRestartStartedAt,
       listProviderAvailability: () => this.agentManager.listProviderAvailability(),
       getTerminalsUnavailable: () => terminalManager?.getUnavailableError?.()?.message ?? null,
       listAgents: () => this.agentManager.listAgents(),
@@ -1403,6 +1413,16 @@ export class Session {
       subscribeTerminalMetadata: (listener) =>
         this.scriptRuntimeStore?.subscribe(listener) ?? (() => {}),
       getClientBufferedAmount: (source) => this.getTransportBufferedAmount(source),
+      resolveTerminalCommand: async (command) => {
+        if (command !== BUILTIN_POWERSHELL_COMMAND) {
+          return undefined;
+        }
+        return (
+          (await resolveBuiltinPowerShellCommand({
+            configuredPath: daemonConfigStore.get().powershellPath,
+          })) ?? undefined
+        );
+      },
     });
     this.agentDirectory = new AgentDirectory({
       manager: this.agentManager,
@@ -6161,6 +6181,12 @@ export class Session {
       const excludedDiscoveryPaths =
         !searchesWorkspace && process.platform === "darwin" ? [join(homeRoot, "Library")] : [];
       const searchRoot = workspaceCwd ? expandTilde(workspaceCwd) : homeRoot;
+      // Daemon-level global default (`fileSearch.gitIgnoreOverrides` in $PASEO_HOME/config.json).
+      // An explicit array, including empty, fully replaces the built-in
+      // DEFAULT_GIT_IGNORE_PATH_OVERRIDES; undefined falls back to it.
+      const fileSearchOverrides = searchesWorkspace
+        ? this.daemonConfigStore.get().fileSearch?.gitIgnoreOverrides
+        : undefined;
       const foundEntries = await searchDirectoryEntries({
         root: searchRoot,
         query,
@@ -6174,6 +6200,7 @@ export class Session {
         confidentResultScanThreshold: searchesWorkspace ? undefined : 5_000,
         respectGitIgnore: searchesWorkspace,
         excludedDiscoveryPaths,
+        gitIgnorePathOverrides: fileSearchOverrides,
         includeFiles,
         includeDirectories,
         matchMode,

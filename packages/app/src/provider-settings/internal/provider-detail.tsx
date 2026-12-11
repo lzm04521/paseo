@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { ProviderInstallationSection } from "@/components/provider-installation-section";
 import { useProviderInstallation } from "@/components/provider-installation";
+import { ProviderConnectionEditSheet } from "@/components/provider-connection-edit-sheet";
 import {
   SettingsCard,
   SettingsDetailRow,
@@ -13,6 +14,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { readAcpProviderInstallGuide } from "@/hooks/use-acp-provider-catalog";
+import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { settingsStyles } from "@/styles/settings";
@@ -122,6 +124,7 @@ export function ProviderDetail({
     <View testID="provider-detail">
       {sections.error !== null ? <ProviderErrorAlert label={label} error={sections.error} /> : null}
       <EnabledCard serverId={serverId} entry={entry} />
+      <ProviderConnectionSection serverId={serverId} provider={provider} onSaved={handleRefresh} />
       <ProviderInstallationSection
         state={shownInstallation}
         updates={installation.updates}
@@ -190,6 +193,51 @@ function EnabledCard({ serverId, entry }: { serverId: string; entry: ProviderEnt
         />
       </SettingsCard>
     </View>
+  );
+}
+
+/**
+ * Fork: a hand-written Claude-compatible provider keeps its endpoint and credentials in the host
+ * config, so the place to change them is its own detail, above the installation and model list.
+ */
+function ProviderConnectionSection({
+  serverId,
+  provider,
+  onSaved,
+}: {
+  serverId: string;
+  provider: string;
+  onSaved: () => void;
+}) {
+  const { t } = useTranslation();
+  const { config } = useDaemonConfig(serverId);
+  const [open, setOpen] = useState(false);
+  const openSheet = useCallback(() => setOpen(true), []);
+  const closeSheet = useCallback(() => setOpen(false), []);
+  const handleSaved = useCallback(() => {
+    setOpen(false);
+    onSaved();
+  }, [onSaved]);
+  // 连接编辑表单字段均为 ANTHROPIC_*（仅适配 claude 派生）：非 claude 派生的自定义供应商不显示入口。
+  const override = config?.providers?.[provider] as Record<string, unknown> | undefined;
+  if (override?.extends !== "claude") return null;
+  return (
+    <SettingsSection title={t("settings.providers.connection.title")}>
+      <SettingsCard>
+        <SettingsRow label={t("settings.providers.connection.button")}>
+          <Button variant="outline" onPress={openSheet} testID="provider-edit-connection">
+            {t("settings.providers.connection.button")}
+          </Button>
+        </SettingsRow>
+      </SettingsCard>
+      <ProviderConnectionEditSheet
+        provider={provider}
+        serverId={serverId}
+        visible={open}
+        onClose={closeSheet}
+        onSaved={handleSaved}
+      />
+    </SettingsSection>
   );
 }
 

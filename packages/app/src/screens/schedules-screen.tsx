@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
   type ReactElement,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { ScrollView, Text, View } from "react-native";
 import { useIsFocused } from "expo-router/react-navigation";
 import CalendarClock from "lucide-react-native/icons/calendar-clock";
@@ -46,11 +47,6 @@ type FormState =
   | { mode: "create" }
   | { mode: "edit"; serverId: string; schedule: ScheduleSummary };
 
-const STATUS_FILTER_OPTIONS: { value: ScheduleBucket; label: string; testID: string }[] = [
-  { value: "runnable", label: "Active", testID: "schedules-filter-active" },
-  { value: "ended", label: "Ended", testID: "schedules-filter-ended" },
-];
-
 const EMPTY_SCHEDULES: AggregatedSchedule[] = [];
 
 export function SchedulesScreen(): ReactElement {
@@ -64,6 +60,7 @@ export function SchedulesScreen(): ReactElement {
 }
 
 function SchedulesScreenContent(): ReactElement {
+  const { t } = useTranslation();
   const { loadState, hostWarnings, isError, refetch } = useSchedules();
   const schedules = loadState.status === "loaded" ? loadState.data : EMPTY_SCHEDULES;
   const { agents } = useAggregatedAgents({ includeArchived: true });
@@ -166,7 +163,7 @@ function SchedulesScreenContent(): ReactElement {
 
   return (
     <View style={styles.container}>
-      <MenuHeader title="Schedules" />
+      <MenuHeader title={t("schedules.title")} />
       <SchedulesScreenBody
         rows={visibleRows}
         loadState={loadState}
@@ -222,6 +219,18 @@ function SchedulesScreenBody({
   onCreate: () => void;
   onEdit: (schedule: AggregatedSchedule) => void;
 }): ReactElement {
+  const { t } = useTranslation();
+  const statusFilterOptions = useMemo<{ value: ScheduleBucket; label: string; testID: string }[]>(
+    () => [
+      {
+        value: "runnable",
+        label: t("schedules.filters.active"),
+        testID: "schedules-filter-active",
+      },
+      { value: "ended", label: t("schedules.filters.ended"), testID: "schedules-filter-ended" },
+    ],
+    [t],
+  );
   const bodyState = resolveSchedulesScreenBodyState({ loadState, showLoadError });
 
   if (bodyState.kind === "loading") {
@@ -235,9 +244,9 @@ function SchedulesScreenBody({
   if (bodyState.kind === "load-error") {
     return (
       <View style={styles.centered}>
-        <Text style={styles.message}>Unable to load schedules</Text>
+        <Text style={styles.message}>{t("schedules.errors.unableToLoad")}</Text>
         <Button variant="ghost" onPress={onRetry} testID="schedules-retry">
-          Try again
+          {t("schedules.actions.retry")}
         </Button>
       </View>
     );
@@ -280,12 +289,12 @@ function SchedulesScreenBody({
           <SegmentedControl
             value={statusFilter}
             onValueChange={onStatusFilterChange}
-            options={STATUS_FILTER_OPTIONS}
+            options={statusFilterOptions}
             testID="schedules-status-filter"
           />
         </View>
         <Button variant="outline" leftIcon={Plus} onPress={onCreate} testID="schedules-new">
-          New schedule
+          {t("schedules.actions.new")}
         </Button>
       </View>
       <ScrollView
@@ -309,27 +318,29 @@ function SchedulesEmptyState({
   onCreate: () => void;
   testID?: string;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <View style={styles.emptyState} testID={testID}>
       <CalendarClock size={styles.emptyIcon.width} color={styles.emptyIcon.color} />
       <View style={styles.emptyTextStack}>
-        <Text style={styles.emptyTitle}>No active schedules</Text>
-        <Text style={styles.emptyDescription}>Schedules run agents on a cadence.</Text>
-        <ExternalLink href="https://paseo.sh/docs/schedules" label="See docs" />
+        <Text style={styles.emptyTitle}>{t("schedules.empty.noActiveTitle")}</Text>
+        <Text style={styles.emptyDescription}>{t("schedules.empty.noActiveDescription")}</Text>
+        <ExternalLink href="https://paseo.sh/docs/schedules" label={t("schedules.empty.seeDocs")} />
       </View>
       <Button variant="outline" leftIcon={Plus} onPress={onCreate} testID="schedules-empty-new">
-        New schedule
+        {t("schedules.actions.new")}
       </Button>
     </View>
   );
 }
 
 function SchedulesEndedEmptyState(): ReactElement {
+  const { t } = useTranslation();
   return (
     <View style={styles.filterEmpty}>
       <View style={styles.endedEmptyState}>
         <CalendarClock size={styles.emptyIcon.width} color={styles.emptyIcon.color} />
-        <Text style={styles.emptyTitle}>No ended schedules</Text>
+        <Text style={styles.emptyTitle}>{t("schedules.empty.noEndedTitle")}</Text>
       </View>
     </View>
   );
@@ -340,12 +351,15 @@ function ScheduleHostWarningsBanner({
 }: {
   warnings: ScheduleHostWarning[];
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <View style={styles.errorsBannerWrap}>
       <View style={styles.errorsBanner} testID="schedules-host-errors">
         {warnings.map((warning) => (
           <Text key={warning.serverId} style={styles.errorsBannerText}>
-            {`${warning.serverName}: ${warning.reason === "connecting" ? "Still connecting" : "Could not load schedules"}`}
+            {warning.reason === "connecting"
+              ? t("schedules.errors.hostConnecting", { serverName: warning.serverName })
+              : t("schedules.errors.hostLoadFailed", { serverName: warning.serverName })}
           </Text>
         ))}
       </View>

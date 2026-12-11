@@ -10227,6 +10227,8 @@ test("workspace PR status survives session cleanup and reconnect", async () => {
   const gitService = new WorkspaceGitServiceImpl({
     logger: createTestLogger() as unknown as pino.Logger,
     paseoHome: "/tmp/paseo-test",
+    // fork: 直接构造会绕过测试夹具的零宽限默认值，默认的启动错峰会把首轮刷新推迟 30s。
+    observationSchedulePolicy: { bootGraceMs: 0, staggerMs: 0, jitterMs: 0 },
     deps: {
       subscribe: async () => ({ updateIgnore: async () => {}, unsubscribe: async () => {} }),
       getCheckoutSnapshotFacts: async () => facts,

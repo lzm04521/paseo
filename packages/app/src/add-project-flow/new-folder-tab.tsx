@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { isWeb } from "@/constants/platform";
+import { i18n } from "@/i18n/i18next";
 import type { AddProjectActions } from "./use-add-project-actions";
 import type { AddProjectFlowState, AddProjectHost } from "./model";
 import { LocationField } from "./location-field";
@@ -39,10 +40,10 @@ export function useNewFolderTab(input: {
       notice: null,
       location,
       destination: previewName ? joinDirectoryPath(location, previewName) : location,
-      unavailable: canCreate ? null : "Update the host to create folders",
+      unavailable: canCreate ? null : i18n.t("addProjectFlow.ui.newFolder.unavailable"),
       nameError,
       primary: {
-        label: "Create project",
+        label: i18n.t("addProjectFlow.ui.newFolder.submit"),
         submit: canCreate && previewName ? () => actions.createFolder(name, location) : null,
       },
     }),
@@ -74,7 +75,7 @@ export function NewFolderTab({
   return (
     <View style={styles.body}>
       <Field
-        label="Name"
+        label={i18n.t("addProjectFlow.ui.newFolder.nameLabel")}
         hint={view.unavailable ?? undefined}
         error={view.nameError}
         testID="add-project-flow-name-field"
@@ -84,7 +85,7 @@ export function NewFolderTab({
           onChangeText={onNameChange}
           onSubmitEditing={isWeb ? undefined : (view.primary.submit ?? undefined)}
           placeholder="my-project"
-          accessibilityLabel="Folder name"
+          accessibilityLabel={i18n.t("addProjectFlow.ui.newFolder.nameAccessibility")}
           autoFocus={autoFocus}
           autoCapitalize="none"
           autoCorrect={false}

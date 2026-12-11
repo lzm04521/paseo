@@ -97,8 +97,10 @@ import { confirmDialog } from "@/utils/confirm-dialog";
 import { useToast } from "@/contexts/toast-context";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { useOpenDirectoryInEditor } from "@/workspace/open-in-editor/directory";
+import { useOpenInVSCode } from "@/workspace/open-in-editor/use-open-in-vscode";
 import { useWorkspaceFileActions } from "@/workspace/file-actions";
 import { useScrollToRevealedEntry } from "@/file-explorer/use-scroll-to-revealed-entry";
+import { buildAbsoluteExplorerPath } from "@/utils/explorer-paths";
 
 const SORT_OPTIONS: { value: SortOption }[] = [
   { value: "name" },
@@ -144,6 +146,8 @@ interface EntryRowActions {
   onRenameEntry?: (entry: ExplorerEntryRef) => void;
   onDuplicateEntry?: (entry: ExplorerEntryRef) => void;
   onDeleteEntry?: (entry: ExplorerEntryRef) => void;
+  /** fork: file-level "Open in VS Code" entry (desktop only, files only). */
+  onOpenInVSCodeEntry?: (entry: ExplorerEntryRef) => void;
 }
 
 interface TreeRowItemProps extends EntryRowActions {
@@ -313,6 +317,7 @@ function TreeRowItem({
   onRenameEntry,
   onDuplicateEntry,
   onDeleteEntry,
+  onOpenInVSCodeEntry,
   testID,
 }: TreeRowItemProps) {
   const [isHovered, setIsHovered] = useState(false);
@@ -405,6 +410,10 @@ function TreeRowItem({
     onDeleteEntry?.(entry);
   }, [onDeleteEntry, entry]);
 
+  const handleOpenInVSCode = useCallback(() => {
+    onOpenInVSCodeEntry?.(entry);
+  }, [onOpenInVSCodeEntry, entry]);
+
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -445,6 +454,7 @@ function TreeRowItem({
         fileKind={entry.kind}
         onOpenInEditor={isDirectory && onOpenInEditor ? handleOpenInEditor : undefined}
         editorTargetName={editorTargetName}
+        onOpenInVSCode={onOpenInVSCodeEntry ? handleOpenInVSCode : undefined}
         onCopyPath={handleCopy}
         onCopyRelativePath={handleCopyRelativePath}
         onReveal={onRevealEntry ? handleReveal : undefined}
@@ -531,6 +541,9 @@ export function FileExplorerPane({
     workspaceDirectory: normalizedWorkspaceRoot,
     projectId,
   });
+  // fork: file-level "Open in VS Code" entry (Explorer rows and file tab menus).
+  const openInVSCode = useOpenInVSCode();
+  const canOpenInVSCode = openInVSCode.isAvailable;
   // COMPAT(fsEntryOps): added in v0.3.0, remove gate after 2027-02-08.
   const fsEntryOpsEnabled = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.fsEntryOps === true,
@@ -696,14 +709,29 @@ export function FileExplorerPane({
     [handleOpenFile, handleSelectEntry, revealDirectory],
   );
 
+  // fork: 传入条目类型——目录在文件管理器中打开自身，只有文件才在所在文件夹中定位。
   const handleRevealEntry = useCallback(
-    (entry: ExplorerEntryRef) => void fileActions.revealInFileManager(entry.path),
+    (entry: ExplorerEntryRef) => void fileActions.revealInFileManager(entry.path, entry.kind),
     [fileActions],
   );
 
   const handleOpenDirectoryInEditor = useCallback(
     (entry: ExplorerEntryRef) => openDirectoryInEditor?.open(entry.path),
     [openDirectoryInEditor],
+  );
+
+  // Directories are covered by the upstream "Open in {preferred editor}" action;
+  // the fork only keeps the file-level VS Code entry.
+  const handleOpenInVSCodeEntry = useCallback(
+    (entry: ExplorerEntryRef) => {
+      if (!normalizedWorkspaceRoot || entry.kind !== "file") return;
+      const absoluteEntryPath = buildAbsoluteExplorerPath({
+        workspaceRoot: normalizedWorkspaceRoot,
+        entryPath: entry.path,
+      });
+      openInVSCode.open({ workspacePath: normalizedWorkspaceRoot, filePath: absoluteEntryPath });
+    },
+    [normalizedWorkspaceRoot, openInVSCode],
   );
 
   const handleDownloadEntry = useCallback(
@@ -1058,8 +1086,10 @@ export function FileExplorerPane({
       onRenameEntry: fsEntryOpsEnabled ? handleRenameEntry : undefined,
       onDuplicateEntry: fsEntryDuplicateEnabled ? handleDuplicateEntry : undefined,
       onDeleteEntry: fsEntryOpsEnabled ? handleDeleteEntry : undefined,
+      onOpenInVSCodeEntry: canOpenInVSCode ? handleOpenInVSCodeEntry : undefined,
     }),
     [
+      canOpenInVSCode,
       fileActions,
       fsEntryDuplicateEnabled,
       fsEntryOpsEnabled,
@@ -1069,6 +1099,7 @@ export function FileExplorerPane({
       handleEntryPress,
       handleNewEntry,
       handleOpenDirectoryInEditor,
+      handleOpenInVSCodeEntry,
       handleRenameEntry,
       handleRevealEntry,
       handleSelectEntry,
