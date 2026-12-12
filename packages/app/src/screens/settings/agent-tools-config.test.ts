@@ -19,6 +19,8 @@ function makeConfig(overrides: Partial<MutableDaemonConfig> = {}): MutableDaemon
     autoArchiveAfterMerge: false,
     enableTerminalAgentHooks: false,
     appendSystemPrompt: "",
+    // fork: the image-downgrade switch is a required daemon config field.
+    claudeImageDowngrade: "off",
     ...overrides,
   };
 }

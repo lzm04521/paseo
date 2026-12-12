@@ -11,6 +11,7 @@ import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { createCardRowGeometry } from "@/components/ui/control-geometry";
 import { buildProviderDefinitions } from "@/utils/provider-definitions";
+import { AddCustomProviderSheet } from "@/screens/settings/add-custom-provider-sheet";
 import { AddProviderSheet } from "./add-provider-sheet";
 import { useProviderConfigActions, type ProviderEntry } from "./provider-config";
 import { ProviderGlyph } from "./provider-glyph";
@@ -31,7 +32,7 @@ export interface ProviderListProps {
 export function ProviderList({ serverId, onOpenProvider, sheetFrame }: ProviderListProps) {
   const { t } = useTranslation();
   const isConnected = useHostRuntimeIsConnected(serverId) && serverId.length > 0;
-  const { entries, isLoading } = useProvidersSnapshot(serverId);
+  const { entries, isLoading, refresh } = useProvidersSnapshot(serverId);
   const { setEnabled, togglingProviderId } = useProviderConfigActions(serverId);
   const definitions = useMemo(() => buildProviderDefinitions(entries), [entries]);
   const [adding, setAdding] = useState(false);
@@ -43,6 +44,18 @@ export function ProviderList({ serverId, onOpenProvider, sheetFrame }: ProviderL
       onOpenProvider(providerId);
     },
     [onOpenProvider],
+  );
+  // Fork: a hand-written Claude-compatible provider (endpoint, token, model source), next to the catalog.
+  const [addingCustom, setAddingCustom] = useState(false);
+  const openAddCustom = useCallback(() => setAddingCustom(true), []);
+  const closeAddCustom = useCallback(() => setAddingCustom(false), []);
+  const handleCustomAdded = useCallback(
+    (providerId: string) => {
+      setAddingCustom(false);
+      void refresh([providerId]);
+      onOpenProvider(providerId);
+    },
+    [onOpenProvider, refresh],
   );
 
   const addButton = useMemo(
@@ -89,6 +102,11 @@ export function ProviderList({ serverId, onOpenProvider, sheetFrame }: ProviderL
           onPress={openAdd}
           testID="provider-list-add-row"
         />
+        <SettingsAddRow
+          label={t("settings.providers.addCustom.button")}
+          onPress={openAddCustom}
+          testID="add-custom-provider-row"
+        />
       </SettingsCard>
     );
   }
@@ -109,6 +127,15 @@ export function ProviderList({ serverId, onOpenProvider, sheetFrame }: ProviderL
           onClose={closeAdd}
           onAdded={handleAdded}
           frame={sheetFrame}
+        />
+      ) : null}
+      {isConnected ? (
+        <AddCustomProviderSheet
+          serverId={serverId}
+          visible={addingCustom}
+          onClose={closeAddCustom}
+          existingProviderIds={(definitions ?? []).map((definition) => definition.id)}
+          onAdded={handleCustomAdded}
         />
       ) : null}
     </>

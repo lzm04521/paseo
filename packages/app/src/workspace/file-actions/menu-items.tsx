@@ -2,6 +2,7 @@ import { useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { withUnistyles } from "react-native-unistyles";
 import AppWindow from "lucide-react-native/icons/app-window";
+import Code from "lucide-react-native/icons/code";
 import Copy from "lucide-react-native/icons/copy";
 import Download from "lucide-react-native/icons/download";
 import FolderOpen from "lucide-react-native/icons/folder-open";
@@ -16,6 +17,7 @@ const ICONS = {
   "reveal-in-files": withUnistyles(FolderTree),
   "reveal-in-file-manager": withUnistyles(FolderOpen),
   "open-in-default-app": withUnistyles(AppWindow),
+  "open-in-vscode": withUnistyles(Code),
   download: withUnistyles(Download),
   "copy-path": withUnistyles(Copy),
   "copy-relative-path": withUnistyles(Copy),
@@ -36,6 +38,7 @@ export function WorkspaceFileActionItems({
     "reveal-in-files": t("workspace.fileActions.revealInFiles"),
     "reveal-in-file-manager": t("workspace.fileActions.revealIn", { target: revealTargetName }),
     "open-in-default-app": t("workspace.fileActions.openInDefaultApp"),
+    "open-in-vscode": t("workspace.fileActions.openInVSCode"),
     download: t("workspace.fileActions.download"),
     "copy-path": t("workspace.fileActions.copyPath"),
     "copy-relative-path": t("workspace.fileActions.copyRelativePath"),

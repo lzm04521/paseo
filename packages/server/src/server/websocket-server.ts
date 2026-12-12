@@ -635,6 +635,11 @@ const OWNER_SESSION_ADMISSION: SessionAdmission = {
   permissions: OWNER_PERMISSIONS,
 };
 
+export interface IdleRestartClock {
+  getIdleSince: () => number | null;
+  getStartedAt: () => number | null;
+}
+
 export class MissingDaemonVersionError extends Error {
   constructor() {
     super("VoiceAssistantWebSocketServer requires a non-empty daemonVersion.");
@@ -757,6 +762,8 @@ export class VoiceAssistantWebSocketServer {
   private readonly serverId: string;
   private readonly daemonVersion: string;
   private readonly daemonRuntimeConfig: DaemonRuntimeConfig | undefined;
+  // fork: absent means "no idle-restart watchdog"; the daemon session then reports null times.
+  private readonly idleRestartClock: IdleRestartClock | undefined;
   private readonly agentManager: AgentManager;
   private readonly agentStorage: AgentStorage;
   public readonly messageReceipts: MessageReceipts;
@@ -909,6 +916,7 @@ export class VoiceAssistantWebSocketServer {
     pushNotifications?: PushNotifications,
     tunnelManager?: TunnelManager | null,
     agentMessageQueueStore?: AgentMessageQueueStore,
+    idleRestartClock?: IdleRestartClock,
   ) {
     this.logger = logger.child({ module: "websocket-server" });
     this.workspaceSetupRuntime = workspaceSetupRuntime;
@@ -925,6 +933,7 @@ export class VoiceAssistantWebSocketServer {
     this.daemonVersion = daemonVersion.trim();
     this.credentialSource = auth;
     this.daemonRuntimeConfig = daemonRuntimeConfig;
+    this.idleRestartClock = idleRestartClock;
     this.browserToolsBroker = browserToolsBroker ?? null;
     this.hubRelationships = hubRelationships ?? null;
     this.pluginRuntime = pluginRuntime;
@@ -2147,6 +2156,8 @@ export class VoiceAssistantWebSocketServer {
       observeConnectedClients: options.observeConnectedClients,
       getPasswordStatus: options.getPasswordStatus,
       setDaemonPassword: options.setDaemonPassword,
+      getIdleRestartIdleSince: this.idleRestartClock?.getIdleSince,
+      getIdleRestartStartedAt: this.idleRestartClock?.getStartedAt,
     });
   }
 
@@ -2663,6 +2674,8 @@ export class VoiceAssistantWebSocketServer {
         // COMPAT(terminalGraphemeWidths): added in v0.15.0, remove gate after 2027-05-01.
         "terminal-grapheme-widths": true,
         workspaceTerminals: true,
+        // COMPAT(agentSessionStats): added in v0.10.2, remove gate after 2027-03-30.
+        agentSessionStats: true,
         // COMPAT(rewind): added in v0.1.X, drop the gate when floor >= v0.1.X.
         rewind: true,
         // COMPAT(timelineRewindOperations): added in v0.18.0, remove gate after 2027-05-25.

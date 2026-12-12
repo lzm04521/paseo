@@ -67,6 +67,7 @@ import {
   type AgentTimelineItem,
   type AgentMetric,
   type AgentUsage,
+  type AgentSessionStats,
   type AgentRuntimeInfo,
   type ConversationRewindResult,
   type ImportedTimelineEntry,
@@ -345,6 +346,7 @@ interface ResumeAgentOptions {
   attention?: AttentionState;
   internal?: boolean;
   approveProjectResources?: boolean;
+  stats?: AgentSessionStats;
 }
 
 interface PluginToolCall {
@@ -785,6 +787,7 @@ interface ManagedAgentBase {
   lastUsage?: AgentUsage;
   /** Provider-owned session metrics, replaced whole on every provider update. */
   sessionMetrics?: AgentMetric[];
+  stats?: AgentSessionStats;
   lastError?: string;
   /**
    * Set when a timeline write the run did not wait for failed, so the history is missing items.
@@ -3398,6 +3401,7 @@ export class AgentManager {
     const settleRewind = ((await this.timeline.describe({ agentId }))?.rewind ?? null) !== null;
     const preservedLastUsage = existing.lastUsage;
     const preservedSessionMetrics = existing.sessionMetrics;
+    const preservedStats = existing.stats;
     const preservedLastError = existing.lastError;
     const preservedAttention = existing.attention;
     const handle = existing.persistence;
@@ -3478,6 +3482,7 @@ export class AgentManager {
         lastUserMessageAt: existing.lastUserMessageAt,
         lastUsage: preservedLastUsage,
         sessionMetrics: preservedSessionMetrics,
+        stats: preservedStats,
         lastError: preservedLastError,
         attention: preservedAttention,
         restoring: true,
@@ -4088,6 +4093,8 @@ export class AgentManager {
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
         lastUsage: undefined,
         sessionMetrics: record.sessionMetrics,
+        // The snapshot is on disk, so an archived row can still show its totals.
+        stats: record.stats,
         lastError: record.lastError ?? undefined,
         attention,
         internal: record.internal,
@@ -6853,6 +6860,7 @@ export class AgentManager {
       lastUsage?: AgentUsage;
       storedRuntimeInfo?: AgentRuntimeInfo;
       sessionMetrics?: AgentMetric[];
+      stats?: AgentSessionStats;
       lastError?: string;
       attention?: AttentionState;
       /**
@@ -7179,6 +7187,7 @@ export class AgentManager {
           lastUsage?: AgentUsage;
           storedRuntimeInfo?: AgentRuntimeInfo;
           sessionMetrics?: AgentMetric[];
+          stats?: AgentSessionStats;
           lastError?: string;
           attention?: AttentionState;
           persistence?: AgentPersistenceHandle;
@@ -7225,6 +7234,7 @@ export class AgentManager {
       lastUserMessageAt: options?.lastUserMessageAt ?? null,
       lastUsage: options?.lastUsage,
       sessionMetrics: options?.sessionMetrics,
+      stats: options?.stats,
       lastError: options?.lastError,
       attention: resolveInitialAttention(options?.attention),
       internal: config.internal ?? false,
@@ -7914,6 +7924,10 @@ export class AgentManager {
         // Clients read these from the agent snapshot; the event itself is not on the wire.
         agent.sessionMetrics = sanitizeAgentMetrics(event.metrics);
         flags.shouldDispatchEvent = false;
+        this.emitState(agent);
+        return undefined;
+      case "stats_updated":
+        agent.stats = event.stats;
         this.emitState(agent);
         return undefined;
       case "mode_changed":

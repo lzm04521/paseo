@@ -67,6 +67,7 @@ import { DesktopWindowControls } from "@/components/desktop/window-controls";
 import { SidebarModelProvider } from "@/components/sidebar/sidebar-model";
 import { WorkspacePinShortcutHandler } from "@/components/workspace-pin-shortcut-handler";
 import { WorkspaceArchiveShortcutHandler } from "@/components/workspace-archive-shortcut-handler";
+import { useSettings } from "@/hooks/use-settings";
 import { WorkspaceRenameHost } from "@/components/workspace-rename-host";
 import { WorkspaceArchiveUndoShortcutHost } from "@/workspace/archive-undo";
 import { WorkspaceExplorerOpenGesture } from "@/mobile-panels/explorer-open-gesture";
@@ -411,6 +412,10 @@ function AppShellLayoutProvider({
   const { inSidebar: leadingUsageItemShown } = useUsageInSidebar();
   const hasMountedSidebar = useLatchedBoolean(chromeEnabled);
 
+  const explorerSidebarWidthRatio = useSettings(
+    (settings) => settings.explorerSidebarWidthPercent / 100,
+  );
+
   const intent = useMemo<ShellIntent>(
     () => ({
       chromeEnabled,
@@ -419,6 +424,7 @@ function AppShellLayoutProvider({
       leadingPreferredWidth,
       trailingWantedOpen: explorerIntent.open,
       trailingPreferredWidth: explorerIntent.preferredWidth,
+      trailingDefaultWidthRatio: explorerSidebarWidthRatio,
       trailingMinWidth: explorerIntent.minWidth,
       centerMinWidth: isSettingsRoute ? SETTINGS_DESKTOP_SPLIT_MIN_WIDTH : 0,
       activeOverlay: mobilePanelTargetToShellOverlay(mobilePanelTarget),
@@ -433,6 +439,7 @@ function AppShellLayoutProvider({
       explorerIntent.minWidth,
       explorerIntent.open,
       explorerIntent.preferredWidth,
+      explorerSidebarWidthRatio,
       hasMountedSidebar,
       hasTopLeftWindowControls,
       isSettingsRoute,

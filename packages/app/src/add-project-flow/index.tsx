@@ -10,6 +10,7 @@ import { GitHubIcon } from "@/components/icons/github-icon";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { i18n } from "@/i18n/i18next";
 import { useAddHost } from "@/hosts/add-host";
 import { HostStatusIcon } from "@/hosts/host-status-icon";
 import { useHardwareKeyboardPresent, type KeyboardInputEvent } from "@/keyboard";
@@ -60,25 +61,28 @@ const DESKTOP_HEIGHT = 560;
 // Compact drops the segment icons so the three labels fit a phone's width.
 const TABS: {
   value: AddProjectTab;
-  label: string;
+  labelKey:
+    | "addProjectFlow.ui.tabs.existing"
+    | "addProjectFlow.ui.tabs.clone"
+    | "addProjectFlow.ui.tabs.newFolder";
   key: string;
   icon: SegmentedControlOption<AddProjectTab>["icon"];
 }[] = [
   {
     value: "existing",
-    label: "Existing",
+    labelKey: "addProjectFlow.ui.tabs.existing",
     key: "1",
     icon: ({ color, size }) => <Folder color={color} size={size} />,
   },
   {
     value: "clone",
-    label: "Clone",
+    labelKey: "addProjectFlow.ui.tabs.clone",
     key: "2",
     icon: ({ color, size }) => <GitHubIcon color={color} size={size} />,
   },
   {
     value: "new-folder",
-    label: "New folder",
+    labelKey: "addProjectFlow.ui.tabs.newFolder",
     key: "3",
     icon: ({ color, size }) => <FolderPlus color={color} size={size} />,
   },
@@ -94,7 +98,7 @@ function buildTabOptions(
   return TABS.map(
     (tab): SegmentedControlOption<AddProjectTab> => ({
       value: tab.value,
-      label: tab.label,
+      label: i18n.t(tab.labelKey),
       icon: withIcons ? tab.icon : undefined,
       tooltip: formatShortcut(["mod", tab.key], os),
       testID: `add-project-flow-tab-${tab.value}`,
@@ -226,7 +230,7 @@ export function AddProjectFlow({ request, onClose }: AddProjectFlowProps) {
   const selectableHosts = useMemo(() => selectableAddProjectHosts(state), [state]);
   const header = useMemo(
     () => ({
-      title: "Add project",
+      title: i18n.t("addProjectFlow.ui.title"),
       titleTestID: "add-project-flow-title",
       actions:
         selectableHosts.length > 1 && state.hostId ? (
@@ -243,7 +247,9 @@ export function AddProjectFlow({ request, onClose }: AddProjectFlowProps) {
 
   // On a pointer layout the failure sits left of the button; compact stacks it above a
   // full-width button.
-  const problem = failure ?? (offline && host ? `${host.label} is offline` : null);
+  const problem =
+    failure ??
+    (offline && host ? i18n.t("addProjectFlow.ui.hostOffline", { host: host.label }) : null);
   const failureLine = problem ? (
     <Text style={styles.failure} numberOfLines={2} testID="add-project-flow-error">
       {problem}
@@ -382,7 +388,7 @@ function HostPill({
       onOpenChange={setOpen}
       anchorRef={anchorRef}
       searchable={false}
-      title="Host"
+      title={i18n.t("addProjectFlow.ui.host")}
       desktopPlacement="bottom-end"
       desktopMinWidth={240}
       hostOptionTestID={hostOptionTestID}
@@ -390,9 +396,9 @@ function HostPill({
       <FieldTrigger
         ref={anchorRef}
         variant="badge"
-        label="Host"
-        accessibilityLabel="Project host"
-        tooltip="Host"
+        label={i18n.t("addProjectFlow.ui.host")}
+        accessibilityLabel={i18n.t("addProjectFlow.ui.hostAccessibility")}
+        tooltip={i18n.t("addProjectFlow.ui.host")}
         icon={renderIcon}
         value={label}
         onPress={openPicker}
@@ -415,12 +421,12 @@ function KeyHints({ canMove }: { canMove: boolean }) {
       {canMove ? (
         <View style={styles.hint}>
           <Shortcut keys={MOVE_KEYS} />
-          <Text style={styles.hintText}>Move</Text>
+          <Text style={styles.hintText}>{i18n.t("addProjectFlow.ui.keyHints.move")}</Text>
         </View>
       ) : null}
       <View style={styles.hint}>
         <Shortcut keys={TAB_KEYS} />
-        <Text style={styles.hintText}>Switch</Text>
+        <Text style={styles.hintText}>{i18n.t("addProjectFlow.ui.keyHints.switch")}</Text>
       </View>
     </View>
   );
@@ -435,7 +441,7 @@ function NoHosts({ onClose }: { onClose: () => void }) {
   }, [addHost, onClose]);
   return (
     <View style={styles.noHosts}>
-      <Text style={styles.noHostsText}>No connected hosts</Text>
+      <Text style={styles.noHostsText}>{i18n.t("addProjectFlow.ui.noHosts")}</Text>
       <Button
         variant="secondary"
         leftIcon={Plus}

@@ -29,6 +29,9 @@ export const closeWorkspaceTab = workspaceTabClose.closeTab;
 export const closeWorkspaceTabs = workspaceTabClose.closeTabs;
 export const closeWorkspacePane = workspaceTabClose.closePane;
 
+// fork: the workspace screens consult this before closing, so the last agent tab stays open.
+export { protectLastAgentTab } from "./internal/bulk";
+
 /** Tabs whose close is waiting on the user or the daemon. */
 export function useClosingWorkspaceTabIds(workspaceKey: string | null): ReadonlySet<string> {
   return useStore(

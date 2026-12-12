@@ -7,9 +7,16 @@ export function resolveExplorerSidebarWidth(input: {
   requestedWidth?: number;
   containerWidth: number;
   minWidth?: number;
+  /** Fallback share of the container used when requestedWidth is unset (e.g. 0.25). */
+  defaultWidthRatio?: number;
 }): number {
   "worklet";
-  const requestedWidth = input.requestedWidth ?? DEFAULT_EXPLORER_SIDEBAR_WIDTH;
+  const requestedWidth =
+    input.requestedWidth ??
+    (input.defaultWidthRatio !== undefined && input.containerWidth > 0
+      ? input.containerWidth * input.defaultWidthRatio
+      : undefined) ??
+    DEFAULT_EXPLORER_SIDEBAR_WIDTH;
   const effectiveMinWidth =
     input.minWidth !== undefined && Number.isFinite(input.minWidth) && input.minWidth > 0
       ? Math.max(MIN_EXPLORER_SIDEBAR_WIDTH, input.minWidth)
@@ -26,6 +33,7 @@ export function resolveExplorerSidebarDockSizes(input: {
   requestedWidth?: number;
   containerWidth: number;
   minWidth?: number;
+  defaultWidthRatio?: number;
 }): number[] {
   if (input.containerWidth <= 0) {
     return [1, 0];

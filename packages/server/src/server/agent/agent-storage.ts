@@ -55,6 +55,39 @@ const PERSISTENCE_HANDLE_OBJECT_SCHEMA = z.object({
 
 const PERSISTENCE_HANDLE_SCHEMA = PERSISTENCE_HANDLE_OBJECT_SCHEMA.nullable().optional();
 
+const STORED_AGENT_STATS_SCHEMA = z
+  .object({
+    sessionInputTokens: z.number().optional(),
+    sessionCachedInputTokens: z.number().optional(),
+    sessionOutputTokens: z.number().optional(),
+    sessionCacheWriteTokens: z.number().optional(),
+    sessionTotalCostUsd: z.number().optional(),
+    requestCount: z.number().optional(),
+    turnCount: z.number().optional(),
+    lastGenTokensPerSec: z.number().optional(),
+    lastFirstTokenLatencyMs: z.number().optional(),
+    lastRequestDurationMs: z.number().optional(),
+    lastTurnDurationMs: z.number().optional(),
+    cacheHitRate: z.number().optional(),
+    toolCallTotal: z.number().optional(),
+    toolCallErrors: z.number().optional(),
+    toolCalls: z
+      .array(z.object({ tool: z.string(), count: z.number(), errors: z.number() }))
+      .optional(),
+    subagents: z
+      .array(
+        z.object({
+          agentId: z.string(),
+          label: z.string().optional(),
+          inputTokens: z.number().optional(),
+          outputTokens: z.number().optional(),
+          running: z.boolean(),
+        }),
+      )
+      .optional(),
+  })
+  .optional();
+
 const RAW_STORED_AGENT_SCHEMA = z.object({
   id: z.string(),
   provider: z.string(),
@@ -85,6 +118,7 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   controls: z.array(AgentOptionControlSchema).optional(),
   // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01. Read-only; becomes controls.
   features: z.array(AgentFeatureSchema).optional(),
+  stats: STORED_AGENT_STATS_SCHEMA,
   persistence: PERSISTENCE_HANDLE_SCHEMA,
   previousSessions: z.array(PERSISTENCE_HANDLE_OBJECT_SCHEMA).optional(),
   sessionMetrics: z.array(AgentMetricSchema).optional(),

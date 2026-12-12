@@ -57,6 +57,8 @@ function LauncherShortcut({ actionId }: { actionId: string }): ReactElement | nu
 const NEW_TAB_PANEL_ACTIONS = [
   "paseo/workspace.tab.target.agent",
   "paseo/workspace.terminal.new",
+  // fork: 新建标签页里的「打开 PowerShell」启动项。
+  "paseo/workspace.terminal.new.powershell",
   "paseo/workspace.tab.target.browser",
   "paseo/workspace.tab.target.changes",
   "paseo/workspace.tab.target.files",
@@ -71,6 +73,8 @@ function launcherForAction(
       return itemsById.get("agent");
     case "paseo/workspace.terminal.new":
       return itemsById.get("terminal");
+    case "paseo/workspace.terminal.new.powershell":
+      return itemsById.get("powershell");
     case "paseo/workspace.tab.target.browser":
       return itemsById.get("browser");
     case "paseo/workspace.tab.target.changes":

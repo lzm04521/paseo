@@ -45,6 +45,8 @@ export const CORE_ACTIONS: readonly CoreActionDefinition[] = [
   { id: "paseo/workspace.tab.target.changes", title: "Changes", context: "workspace" },
   { id: "paseo/workspace.tab.target.files", title: "Files", context: "workspace" },
   { id: "paseo/workspace.terminal.new", title: "New terminal", context: "workspace" },
+  // fork: 新建标签页启动项「打开 PowerShell」（无默认快捷键，仅新建标签页面板处理）。
+  { id: "paseo/workspace.terminal.new.powershell", title: "New PowerShell", context: "workspace" },
   { id: "paseo/workspace.tab.close-current", title: "Close current tab", context: "workspace" },
   { id: "paseo/workspace.tab.navigate.index", title: "Jump to tab", context: "workspace" },
   { id: "paseo/workspace.tab.previous", title: "Previous tab", context: "workspace" },
