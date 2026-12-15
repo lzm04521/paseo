@@ -56,6 +56,28 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+// 行布局组件依赖下拉菜单等原生控件链，测试只关心开关与保存逻辑，这里替换为纯 DOM stub。
+vi.mock("@/components/settings", () => ({
+  SettingsCard: ({ children, testID }: { children?: React.ReactNode; testID?: string }) =>
+    React.createElement("div", { "data-testid": testID }, children),
+  SettingsRow: ({
+    children,
+    label,
+    hint,
+  }: {
+    children?: React.ReactNode;
+    label?: string;
+    hint?: React.ReactNode;
+  }) =>
+    React.createElement(
+      "div",
+      null,
+      React.createElement("span", null, label),
+      hint ?? null,
+      children,
+    ),
+}));
+
 vi.mock("@/components/ui/switch", () => ({
   Switch: ({
     value,

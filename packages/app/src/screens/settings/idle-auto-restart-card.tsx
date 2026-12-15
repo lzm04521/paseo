@@ -6,10 +6,11 @@ import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-moda
 import { Button } from "@/components/ui/button";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
+import { SettingsCard, SettingsRow } from "@/components/settings";
+import { useSettingsRowLayout } from "@/components/settings/row-density";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useDaemonStatusTimes } from "@/hooks/use-daemon-status-times";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
-import { settingsStyles } from "@/styles/settings";
 import { formatDuration, formatMessageTimestamp } from "@/utils/time";
 
 const UPTIME_MIN = 1;
@@ -51,6 +52,7 @@ export function IdleAutoRestartCard({ serverId }: { serverId: string }) {
     serverId,
     idleAutoRestart?.enabled === true,
   );
+  const rowLayout = useSettingsRowLayout();
   // 运行/空闲时长展示用本地时钟，30s 一跳与 watchdog tick 对齐。
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -131,31 +133,39 @@ export function IdleAutoRestartCard({ serverId }: { serverId: string }) {
 
   if (!isConnected) return null;
 
+  // 守护进程启动时间一行是动态文本，要有自己的 testID；行组件只给字符串 hint 加样式，
+  // 所以有状态行时用行布局的 hint 样式自己画这两行（与 SettingsRow 内部的画法一致）。
+  const hint = t("settings.host.daemon.idleAutoRestart.hint");
+  const statusLine = startedAt ? (
+    <Text style={rowLayout.hint} testID="host-page-idle-auto-restart-started-at">
+      {t("settings.host.daemon.idleAutoRestart.startedAtLine", {
+        time: formatMessageTimestamp(startedAt),
+        uptime: formatDuration(Math.max(0, nowMs - startedAt.getTime())),
+      })}
+      {idleSince
+        ? ` · ${t("settings.host.daemon.idleAutoRestart.idleFor", {
+            duration: formatDuration(Math.max(0, nowMs - idleSince.getTime())),
+          })}`
+        : null}
+    </Text>
+  ) : null;
+
   return (
     <>
-      <View style={settingsStyles.card} testID="host-page-idle-auto-restart-card">
-        <View style={settingsStyles.row}>
-          <View style={settingsStyles.rowContent}>
-            <Text style={settingsStyles.rowTitle}>
-              {t("settings.host.daemon.idleAutoRestart.title")}
-            </Text>
-            <Text style={settingsStyles.rowHint}>
-              {t("settings.host.daemon.idleAutoRestart.hint")}
-            </Text>
-            {startedAt ? (
-              <Text style={settingsStyles.rowHint} testID="host-page-idle-auto-restart-started-at">
-                {t("settings.host.daemon.idleAutoRestart.startedAtLine", {
-                  time: formatMessageTimestamp(startedAt),
-                  uptime: formatDuration(Math.max(0, nowMs - startedAt.getTime())),
-                })}
-                {idleSince
-                  ? ` · ${t("settings.host.daemon.idleAutoRestart.idleFor", {
-                      duration: formatDuration(Math.max(0, nowMs - idleSince.getTime())),
-                    })}`
-                  : null}
-              </Text>
-            ) : null}
-          </View>
+      <SettingsCard testID="host-page-idle-auto-restart-card">
+        <SettingsRow
+          label={t("settings.host.daemon.idleAutoRestart.title")}
+          hint={
+            statusLine ? (
+              <>
+                <Text style={rowLayout.hint}>{hint}</Text>
+                {statusLine}
+              </>
+            ) : (
+              hint
+            )
+          }
+        >
           {/* 尾部控件组：gap 隔开 Switch 与按钮，避免按钮 focus outline 压到 Switch */}
           <View style={styles.rowControls}>
             <Switch
@@ -166,15 +176,14 @@ export function IdleAutoRestartCard({ serverId }: { serverId: string }) {
             />
             <Button
               variant="outline"
-              size="sm"
               onPress={handleOpen}
               testID="host-page-idle-auto-restart-edit"
             >
               {t("settings.host.daemon.idleAutoRestart.settings")}
             </Button>
           </View>
-        </View>
-      </View>
+        </SettingsRow>
+      </SettingsCard>
 
       {isEditing ? (
         <AdaptiveModalSheet

@@ -166,10 +166,8 @@ export function AddCustomProviderSheet({
           autoCorrect={false}
           testID="add-provider-api-key"
         />
-        <View style={styles.switchRow}>
-          <Text style={styles.formLabel}>{t("settings.providers.addCustom.fetchModels")}</Text>
-          <Switch value={fetchModels} onValueChange={setFetchModels} />
-        </View>
+        <Text style={styles.formLabel}>{t("settings.providers.addCustom.fetchModels")}</Text>
+        <Switch value={fetchModels} onValueChange={setFetchModels} />
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
         <View style={styles.formActions}>
           <Button variant="secondary" size="sm" onPress={onClose} disabled={saving}>
@@ -195,12 +193,6 @@ const styles = StyleSheet.create((theme) => ({
   formGroup: { padding: theme.spacing[4], gap: theme.spacing[2] },
   formLabel: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   formValue: { color: theme.colors.foreground, fontSize: theme.fontSize.base },
-  switchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: theme.spacing[2],
-  },
   errorText: { color: theme.colors.statusDanger, fontSize: theme.fontSize.sm },
   formActions: { flexDirection: "row", gap: theme.spacing[2], marginTop: theme.spacing[2] },
 }));

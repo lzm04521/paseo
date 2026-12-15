@@ -1,10 +1,10 @@
 import { useCallback } from "react";
-import { Alert, Text, View } from "react-native";
+import { Alert } from "react-native";
 import { useTranslation } from "react-i18next";
+import { SettingsCard, SettingsRow } from "@/components/settings";
 import { Switch } from "@/components/ui/switch";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
-import { settingsStyles } from "@/styles/settings";
 
 export function ClaudeImageDowngradeCard({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
@@ -27,23 +27,18 @@ export function ClaudeImageDowngradeCard({ serverId }: { serverId: string }) {
   if (!isConnected) return null;
 
   return (
-    <View style={settingsStyles.card} testID="host-page-claude-image-downgrade-card">
-      <View style={settingsStyles.row}>
-        <View style={settingsStyles.rowContent}>
-          <Text style={settingsStyles.rowTitle}>
-            {t("settings.host.orchestration.imageDowngrade.title")}
-          </Text>
-          <Text style={settingsStyles.rowHint}>
-            {t("settings.host.orchestration.imageDowngrade.hint")}
-          </Text>
-        </View>
+    <SettingsCard testID="host-page-claude-image-downgrade-card">
+      <SettingsRow
+        label={t("settings.host.orchestration.imageDowngrade.title")}
+        hint={t("settings.host.orchestration.imageDowngrade.hint")}
+      >
         <Switch
           value={config?.claudeImageDowngrade === "on"}
           onValueChange={handleValueChange}
           accessibilityLabel={t("settings.host.orchestration.imageDowngrade.accessibilityLabel")}
           testID="host-page-claude-image-downgrade-switch"
         />
-      </View>
-    </View>
+      </SettingsRow>
+    </SettingsCard>
   );
 }

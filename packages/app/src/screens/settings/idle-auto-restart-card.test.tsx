@@ -48,6 +48,33 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+// 行布局组件的依赖链会引入 react-i18next 等模块的更多导出；测试只关心开关、按钮与状态行，
+// 这里替换为纯 DOM stub（hint 原样渲染，状态行仍是真实的 Text）。
+vi.mock("@/components/settings", () => ({
+  SettingsCard: ({ children, testID }: { children?: React.ReactNode; testID?: string }) =>
+    React.createElement("div", { "data-testid": testID }, children),
+  SettingsRow: ({
+    children,
+    label,
+    hint,
+  }: {
+    children?: React.ReactNode;
+    label?: string;
+    hint?: React.ReactNode;
+  }) =>
+    React.createElement(
+      "div",
+      null,
+      React.createElement("span", null, label),
+      hint ?? null,
+      children,
+    ),
+}));
+
+vi.mock("@/components/settings/row-density", () => ({
+  useSettingsRowLayout: () => ({ row: null, title: null, hint: null, controlSize: "md" }),
+}));
+
 vi.mock("@/components/ui/switch", () => ({
   Switch: ({
     value,

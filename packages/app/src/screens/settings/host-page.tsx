@@ -990,39 +990,36 @@ function PowerShellPathCard({ serverId }: { serverId: string }) {
 
   if (!isConnected) return null;
 
+  // 行和输入框同属一张卡：SettingsCard 会给每个直接子节点之间画分隔线，所以两者包进同一个子节点。
   return (
-    <View style={settingsStyles.card} testID="host-page-powershell-path-card">
-      <View style={settingsStyles.row}>
-        <View style={settingsStyles.rowContent}>
-          <Text style={settingsStyles.rowTitle}>
-            {t("settings.host.terminalProfiles.powershellPathTitle")}
-          </Text>
-          <Text style={settingsStyles.rowHint}>
-            {t("settings.host.terminalProfiles.powershellPathHint")}
-          </Text>
-        </View>
-        <Button
-          variant="outline"
-          size="sm"
-          onPress={handleSave}
-          disabled={!hasChanges || isSaving}
-          testID="host-page-powershell-path-save"
+    <SettingsCard testID="host-page-powershell-path-card">
+      <View>
+        <SettingsRow
+          label={t("settings.host.terminalProfiles.powershellPathTitle")}
+          hint={t("settings.host.terminalProfiles.powershellPathHint")}
         >
-          {t("settings.host.terminalProfiles.powershellPathSave")}
-        </Button>
+          <Button
+            variant="outline"
+            onPress={handleSave}
+            disabled={!hasChanges || isSaving}
+            testID="host-page-powershell-path-save"
+          >
+            {t("settings.host.terminalProfiles.powershellPathSave")}
+          </Button>
+        </SettingsRow>
+        {/* 上游 v0.20 起表单输入统一走 FormTextInput（裸 EditingTextInput 被 lint 禁止）。 */}
+        <FormTextInput
+          appearance="flush"
+          testID="host-page-powershell-path-input"
+          accessibilityLabel={t("settings.host.terminalProfiles.powershellPathTitle")}
+          initialValue={draft}
+          onChangeText={setDraft}
+          placeholder={t("settings.host.terminalProfiles.powershellPathPlaceholder")}
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
       </View>
-      {/* 上游 v0.20 起表单输入统一走 FormTextInput（裸 EditingTextInput 被 lint 禁止）。 */}
-      <FormTextInput
-        appearance="flush"
-        testID="host-page-powershell-path-input"
-        accessibilityLabel={t("settings.host.terminalProfiles.powershellPathTitle")}
-        initialValue={draft}
-        onChangeText={setDraft}
-        placeholder={t("settings.host.terminalProfiles.powershellPathPlaceholder")}
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-    </View>
+    </SettingsCard>
   );
 }
 
@@ -1084,26 +1081,20 @@ function FileSearchDefaultsCard({ serverId }: { serverId: string }) {
 
   return (
     <>
-      <View style={settingsStyles.card} testID="host-page-file-search-defaults-card">
-        <View style={settingsStyles.row}>
-          <View style={settingsStyles.rowContent}>
-            <Text style={settingsStyles.rowTitle}>
-              {t("settings.host.fileSearch.defaults.title")}
-            </Text>
-            <Text style={settingsStyles.rowHint}>
-              {t("settings.host.fileSearch.defaults.hint")}
-            </Text>
-          </View>
+      <SettingsCard testID="host-page-file-search-defaults-card">
+        <SettingsRow
+          label={t("settings.host.fileSearch.defaults.title")}
+          hint={t("settings.host.fileSearch.defaults.hint")}
+        >
           <Button
             variant="outline"
-            size="sm"
             onPress={handleOpen}
             testID="host-page-file-search-defaults-edit"
           >
             {t("settings.host.fileSearch.defaults.edit")}
           </Button>
-        </View>
-      </View>
+        </SettingsRow>
+      </SettingsCard>
 
       {isEditing ? (
         <AdaptiveModalSheet
