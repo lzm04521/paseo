@@ -24,6 +24,8 @@ export function useFileTabMenu({
     workspaceId,
     workspaceRoot,
     onRevealInFiles,
+    // fork: a file tab's menu carries the "Open in VS Code" row.
+    enableOpenInVSCode: true,
   });
   if (tab.target.kind !== "file") return null;
   return (

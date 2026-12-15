@@ -51,7 +51,8 @@ export interface ShellIntent {
   readonly leadingWantedDocked: boolean;
   readonly leadingPreferredWidth: number;
   readonly trailingWantedOpen: boolean;
-  readonly trailingPreferredWidth: number;
+  readonly trailingPreferredWidth?: number;
+  readonly trailingDefaultWidthRatio?: number;
   readonly trailingMinWidth: number;
   /** Route-specific center minimum (e.g. split settings = 720, workspace = 0). */
   readonly centerMinWidth: number;

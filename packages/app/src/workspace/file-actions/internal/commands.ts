@@ -8,6 +8,7 @@ export type WorkspaceFileActionId =
   | "reveal-in-files"
   | "reveal-in-file-manager"
   | "open-in-default-app"
+  | "open-in-vscode"
   | "download"
   | "copy-path"
   | "copy-relative-path";
@@ -28,9 +29,15 @@ export type WorkspaceFileActionFailure =
 export interface WorkspaceFileCommandsHost {
   workspaceRoot: string;
   /** Null when this client cannot reach the host's file manager. */
-  fileManager: { name: string; reveal: (absolutePath: string) => Promise<void> } | null;
+  fileManager: {
+    name: string;
+    /** `kind` lets a target open a directory itself instead of revealing it in its parent. */
+    reveal: (absolutePath: string, kind?: WorkspaceFileKind) => Promise<void>;
+  } | null;
   /** Null when this client cannot open files in the host's applications. */
   defaultApp: ((absolutePath: string) => Promise<void>) | null;
+  /** fork: null (or absent) when this client cannot open files in VS Code on the host. */
+  openInVSCode?: ((absolutePath: string) => void) | null;
   writeClipboard: (text: string) => Promise<void>;
   notifyCopied: (what: "path" | "relativePath") => void;
   notifyFailure: (failure: WorkspaceFileActionFailure, cause?: unknown) => void;
@@ -45,8 +52,10 @@ export interface WorkspaceFileCommands {
   actionsFor: (path: string, kind: WorkspaceFileKind) => WorkspaceFileAction[];
   copyPath: (path: string) => Promise<void>;
   copyRelativePath: (path: string) => Promise<void>;
-  revealInFileManager: (path: string) => Promise<void>;
+  revealInFileManager: (path: string, kind?: WorkspaceFileKind) => Promise<void>;
   openInDefaultApp: (path: string) => Promise<void>;
+  /** fork: opens a file in VS Code; a no-op when the host cannot. */
+  openInVSCode: (path: string) => void;
   download: (path: string) => void;
   revealInFiles: (path: string) => Promise<void>;
 }
@@ -85,9 +94,9 @@ export function createWorkspaceFileCommands(
       if (relativePath) await copy(relativePath, "relativePath");
     },
 
-    async revealInFileManager(path) {
+    async revealInFileManager(path, kind) {
       try {
-        await host.fileManager?.reveal(absolutePathOf(path));
+        await host.fileManager?.reveal(absolutePathOf(path), kind);
       } catch (cause) {
         host.notifyFailure("revealInFileManager", cause);
       }
@@ -99,6 +108,10 @@ export function createWorkspaceFileCommands(
       } catch (cause) {
         host.notifyFailure("openInDefaultApp", cause);
       }
+    },
+
+    openInVSCode(path) {
+      host.openInVSCode?.(absolutePathOf(path));
     },
 
     download(path) {
@@ -126,13 +139,14 @@ export function createWorkspaceFileCommands(
         [
           "reveal-in-file-manager",
           host.fileManager !== null,
-          () => commands.revealInFileManager(path),
+          () => commands.revealInFileManager(path, kind),
         ],
         [
           "open-in-default-app",
           isFile && host.defaultApp !== null,
           () => commands.openInDefaultApp(path),
         ],
+        ["open-in-vscode", isFile && host.openInVSCode != null, () => commands.openInVSCode(path)],
         ["download", isFile, () => commands.download(path)],
         ["copy-path", true, () => commands.copyPath(path)],
         ["copy-relative-path", inWorkspace, () => commands.copyRelativePath(path)],

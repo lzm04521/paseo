@@ -139,6 +139,13 @@
         "appendSystemPrompt": {
           "type": "string"
         },
+        "claudeImageDowngrade": {
+          "type": "string",
+          "enum": ["off", "on"]
+        },
+        "powershellPath": {
+          "type": "string"
+        },
         "terminalProfiles": {
           "type": "array",
           "items": {
@@ -274,6 +281,38 @@
               "description": "Deprecated and ignored. Removed in favor of tunnel providers.",
               "type": "string",
               "format": "uri"
+            }
+          },
+          "additionalProperties": false
+        },
+        "idleAutoRestart": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "uptimeThresholdMinutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10080
+            },
+            "idleThresholdMinutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            }
+          },
+          "additionalProperties": false
+        },
+        "fileSearch": {
+          "type": "object",
+          "properties": {
+            "gitIgnoreOverrides": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           },
           "additionalProperties": false
@@ -561,6 +600,9 @@
               },
               "order": {
                 "type": "number"
+              },
+              "fetchModels": {
+                "type": "boolean"
               }
             }
           }

@@ -51,11 +51,43 @@ async function enumerateCandidates(
     PATH: absolutePathDirs.join(delimiter),
   };
   const allowedDirs = new Set(absolutePathDirs.map(normalizeDirectory));
-  const candidates =
-    probe && process.platform !== "win32" && existsSync("/usr/bin/which")
-      ? await enumerateCandidatesViaSystemWhich(name, filteredEnv)
-      : await enumerateCandidatesViaLibrary(name, filteredEnv);
+  let candidates: string[];
+  if (probe && process.platform === "win32") {
+    const viaWhere = await enumerateCandidatesViaWindowsWhere(name, filteredEnv);
+    candidates =
+      viaWhere.length > 0 ? viaWhere : await enumerateCandidatesViaLibrary(name, filteredEnv);
+  } else if (probe && process.platform !== "win32" && existsSync("/usr/bin/which")) {
+    candidates = await enumerateCandidatesViaSystemWhich(name, filteredEnv);
+  } else {
+    candidates = await enumerateCandidatesViaLibrary(name, filteredEnv);
+  }
   return candidates.filter((candidate) => allowedDirs.has(normalizeDirectory(dirname(candidate))));
+}
+
+// 单次子进程完成 PATH 枚举（实测空载 ~0.45s），替代 which 库上百次串行 fs 探测——
+// 后者在事件循环饥饿下会被放大到分钟级（见 F5 诊断 R-B）。
+// where.exe 会先搜当前目录，命中需过滤掉。
+async function enumerateCandidatesViaWindowsWhere(
+  name: string,
+  env?: ProcessEnvRecord,
+): Promise<string[]> {
+  try {
+    const { stdout } = await execCommand("where.exe", [name], {
+      baseEnv: env,
+      timeout: 3000,
+      killSignal: "SIGKILL",
+    });
+    const cwd = resolve(process.cwd()).toLowerCase();
+    return Array.from(new Set(stdout.trim().split(/\r?\n/).filter(Boolean))).filter((candidate) => {
+      try {
+        return dirname(resolve(candidate)).toLowerCase() !== cwd;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return [];
+  }
 }
 
 async function enumerateCandidatesViaSystemWhich(
@@ -190,6 +222,32 @@ async function isLocalExecutable(candidate: string): Promise<boolean> {
   }
 }
 
+export const EXECUTABLE_RESOLUTION_FOUND_TTL_MS = 30 * 60_000;
+export const EXECUTABLE_RESOLUTION_NOT_FOUND_TTL_MS = 30_000;
+
+interface ExecutableResolutionCacheEntry {
+  promise: Promise<string | null>;
+  settledAtMs: number | null;
+  value: string | null;
+}
+
+const executableResolutionCache = new Map<string, ExecutableResolutionCacheEntry>();
+
+export function clearExecutableResolutionCacheForTests(): void {
+  executableResolutionCache.clear();
+}
+
+function isFreshCacheEntry(entry: ExecutableResolutionCacheEntry, nowMs: number): boolean {
+  if (entry.settledAtMs === null) {
+    return true; // in-flight：并发调用共享同一次解析
+  }
+  const ttlMs =
+    entry.value === null
+      ? EXECUTABLE_RESOLUTION_NOT_FOUND_TTL_MS
+      : EXECUTABLE_RESOLUTION_FOUND_TTL_MS;
+  return nowMs - entry.settledAtMs < ttlMs;
+}
+
 export interface ExecutableResolutionOptions {
   probeTimeoutMs?: number;
   env?: ProcessEnvRecord;
@@ -211,6 +269,45 @@ export async function findExecutable(
     return null;
   }
 
+  // 缓存键不含 env——自定义 env 的解析结果不同，直接绕过缓存防污染。
+  // 也不含 probeTimeoutMs——全局 probe 超时一致，避免键组合爆炸。免探测与探测的结果不同，分开缓存。
+  if (env) {
+    return findExecutableUncached(trimmed, probeTimeoutMs, env, probe);
+  }
+  const cacheKey = probe ? trimmed : `noprobe:${trimmed}`;
+
+  const cached = executableResolutionCache.get(cacheKey);
+  if (cached && isFreshCacheEntry(cached, Date.now())) {
+    return cached.promise;
+  }
+
+  const entry: ExecutableResolutionCacheEntry = {
+    promise: Promise.resolve(null),
+    settledAtMs: null,
+    value: null,
+  };
+  executableResolutionCache.set(cacheKey, entry);
+  entry.promise = (async () => {
+    try {
+      const resolved = await findExecutableUncached(trimmed, probeTimeoutMs, env, probe);
+      entry.value = resolved;
+      return resolved;
+    } catch (error) {
+      executableResolutionCache.delete(cacheKey);
+      throw error;
+    } finally {
+      entry.settledAtMs = Date.now();
+    }
+  })();
+  return entry.promise;
+}
+
+async function findExecutableUncached(
+  trimmed: string,
+  probeTimeoutMs: number,
+  env: ProcessEnvRecord | undefined,
+  probe: boolean,
+): Promise<string | null> {
   const checkCandidate = probe
     ? (command: string, timeout: number) =>
         probeExecutable(command, { probeTimeoutMs: timeout, env })

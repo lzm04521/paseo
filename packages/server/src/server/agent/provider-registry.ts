@@ -1,5 +1,6 @@
 import type { Logger } from "pino";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
+import type { MutableDaemonConfig } from "@getpaseo/protocol/messages";
 
 import type {
   AgentClient,
@@ -120,17 +121,19 @@ export interface BuildProviderRegistryOptions {
   isDev?: boolean;
   ompRuntime?: OmpRuntime;
   openCodeBridge?: OpenCodeBridge;
+  getDaemonConfig?: () => MutableDaemonConfig;
 }
 
 interface ProviderClientFactoryOptions extends Pick<
   BuildProviderRegistryOptions,
-  "workspaceGitService" | "managedProcesses" | "ompRuntime"
+  "workspaceGitService" | "managedProcesses" | "ompRuntime" | "getDaemonConfig"
 > {
   openCodeBridge?: OpenCodeBridge;
   customProvider?: {
     id: string;
     label: string;
     extends: string;
+    fetchModels?: boolean;
   };
 }
 
@@ -176,10 +179,12 @@ const CUSTOM_ACP_PROVIDER_CONTRACT: ProviderContract = {
 };
 
 const PROVIDER_CLIENT_FACTORIES: Record<string, ProviderClientFactory> = {
-  claude: (logger, runtimeSettings) =>
+  claude: (logger, runtimeSettings, options) =>
     new ClaudeAgentClient({
       logger,
       runtimeSettings,
+      customProvider: options?.customProvider,
+      getDaemonConfig: options?.getDaemonConfig,
     }),
   codex: (logger, runtimeSettings, options) =>
     new CodexAppServerAgentClient(logger, runtimeSettings, {
@@ -824,7 +829,7 @@ function buildResolvedBuiltinProviders(
   runtimeSettings: AgentProviderRuntimeSettingsMap | undefined,
   options: Pick<
     BuildProviderRegistryOptions,
-    "workspaceGitService" | "managedProcesses" | "ompRuntime" | "openCodeBridge"
+    "workspaceGitService" | "managedProcesses" | "ompRuntime" | "openCodeBridge" | "getDaemonConfig"
   >,
   isDev: boolean,
 ): Map<string, ResolvedProvider> {
@@ -849,6 +854,7 @@ function buildResolvedBuiltinProviders(
             managedProcesses: options.managedProcesses,
             ompRuntime: options.ompRuntime,
             openCodeBridge: options.openCodeBridge,
+            getDaemonConfig: options.getDaemonConfig,
           }),
         contract: PROVIDER_CONTRACTS[definition.id] ?? NO_LAUNCH_WRAP_CONTRACT,
       }),
@@ -861,7 +867,10 @@ function buildResolvedBuiltinProviders(
 function addDerivedProviders(
   resolvedProviders: Map<string, ResolvedProvider>,
   providerOverrides: Record<string, ProviderOverride>,
-  options: Pick<BuildProviderRegistryOptions, "managedProcesses" | "openCodeBridge">,
+  options: Pick<
+    BuildProviderRegistryOptions,
+    "managedProcesses" | "openCodeBridge" | "getDaemonConfig"
+  >,
 ): void {
   for (const [providerId, override] of Object.entries(providerOverrides)) {
     if (resolvedProviders.has(providerId) || BUILTIN_PROVIDER_IDS.includes(providerId)) {
@@ -955,10 +964,12 @@ function addDerivedProviders(
         baseFactory(logger, mergedRuntimeSettings, {
           managedProcesses: options.managedProcesses,
           openCodeBridge: options.openCodeBridge,
+          getDaemonConfig: options.getDaemonConfig,
           customProvider: {
             id: providerId,
             label: override.label ?? providerId,
             extends: baseProviderId,
+            fetchModels: override.fetchModels === true,
           },
         }),
       contract: baseProvider.contract,
@@ -980,6 +991,7 @@ export function buildProviderRegistry(
       managedProcesses: options?.managedProcesses,
       ompRuntime: options?.ompRuntime,
       openCodeBridge: options?.openCodeBridge,
+      getDaemonConfig: options?.getDaemonConfig,
     },
     options?.isDev === true,
   );
@@ -1008,6 +1020,7 @@ export function buildProviderRegistry(
   addDerivedProviders(resolvedProviders, providerOverrides, {
     managedProcesses: options?.managedProcesses,
     openCodeBridge: options?.openCodeBridge,
+    getDaemonConfig: options?.getDaemonConfig,
   });
 
   return Object.fromEntries(

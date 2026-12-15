@@ -21,6 +21,8 @@ class FakeHost implements WorkspaceFileCommandsHost {
   defaultApp: WorkspaceFileCommandsHost["defaultApp"] = async (path) => {
     this.openedInDefaultApp.push(path);
   };
+  // fork: absent unless a test opts in, so the upstream action lists stay unchanged.
+  openInVSCode?: WorkspaceFileCommandsHost["openInVSCode"];
 
   writeClipboard = async (text: string) => {
     this.clipboard.push(text);
@@ -203,5 +205,52 @@ describe("workspace file actions", () => {
 
     expect(host.revealedInFiles).toEqual([]);
     expect(host.failures).toEqual(["outsideWorkspace", "notFoundInFiles"]);
+  });
+
+  // fork: the file-level "Open in VS Code" row; absent when the host cannot open VS Code.
+  it("offers the fork's VS Code action for files when the host can open VS Code", () => {
+    const host = new FakeHost();
+    const opened: string[] = [];
+    host.openInVSCode = (path) => {
+      opened.push(path);
+    };
+    const commands = createWorkspaceFileCommands(host);
+
+    expect(actionIds(host, "src/data/report.csv")).toEqual([
+      "reveal-in-files",
+      "reveal-in-file-manager",
+      "open-in-default-app",
+      "open-in-vscode",
+      "download",
+      "copy-path",
+      "copy-relative-path",
+    ]);
+    commands.openInVSCode("src/data/report.csv");
+    expect(opened).toEqual(["/repo/src/data/report.csv"]);
+  });
+
+  it("omits the fork's VS Code action for directories and when the host cannot open it", () => {
+    const host = new FakeHost();
+    host.openInVSCode = () => {};
+    expect(actionIds(host, "src/data", "directory")).not.toContain("open-in-vscode");
+    expect(actionIds(new FakeHost(), "src/data/report.csv")).not.toContain("open-in-vscode");
+  });
+
+  // fork: a directory opens itself in the file manager instead of being revealed in its parent.
+  it("tells the file manager whether the entry is a directory", async () => {
+    const kinds: Array<string | undefined> = [];
+    const host = new FakeHost();
+    host.fileManager = {
+      name: "Explorer",
+      reveal: async (_path, kind) => {
+        kinds.push(kind);
+      },
+    };
+    const commands = createWorkspaceFileCommands(host);
+
+    await commands.revealInFileManager("src/data", "directory");
+    await commands.revealInFileManager("src/data/report.csv");
+
+    expect(kinds).toEqual(["directory", undefined]);
   });
 });

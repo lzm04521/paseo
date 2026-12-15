@@ -4,6 +4,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { GitHubIcon } from "@/components/icons/github-icon";
 import { FormTextInput } from "@/components/ui/form-field";
 import { isWeb } from "@/constants/platform";
+import { i18n } from "@/i18n/i18next";
 import type { Theme } from "@/styles/theme";
 import { ICON_SIZE } from "@/styles/theme";
 import type { AddProjectActions } from "./use-add-project-actions";
@@ -47,16 +48,16 @@ function isTypedChoice(choice: GithubRepositoryChoice | undefined): boolean {
 }
 
 function cloneEmptyText(host: AddProjectHost, query: string): string {
-  if (!host.canSearchGithubRepositories) return "Paste a Git URL or owner/repo";
-  return query.trim() ? "No matching projects" : "Search GitHub or paste a Git URL";
+  if (!host.canSearchGithubRepositories) return i18n.t("addProjectFlow.ui.clone.noSearch");
+  return query.trim()
+    ? i18n.t("addProjectFlow.ui.clone.noMatching")
+    : i18n.t("addProjectFlow.ui.clone.empty");
 }
 
 export interface CloneTabView extends AddProjectTabView {
   location: string;
   destination: string;
 }
-
-const CLONE_UNAVAILABLE = "Update the host to clone projects";
 
 export function useCloneTab(input: {
   state: AddProjectFlowState;
@@ -102,11 +103,13 @@ export function useCloneTab(input: {
     : location;
 
   return useMemo<CloneTabView>(() => {
-    const unavailable = host && canClone ? null : CLONE_UNAVAILABLE;
+    const unavailable = host && canClone ? null : i18n.t("addProjectFlow.ui.clone.unavailable");
     let notice: AddProjectTabView["notice"] = null;
-    if (!host || unavailable) notice = { kind: "empty", text: CLONE_UNAVAILABLE };
+    if (!host || unavailable)
+      notice = { kind: "empty", text: i18n.t("addProjectFlow.ui.clone.unavailable") };
     else if (search.error) notice = { kind: "error", text: search.error };
-    else if (search.pending) notice = { kind: "pending", text: "Searching..." };
+    else if (search.pending)
+      notice = { kind: "pending", text: i18n.t("addProjectFlow.ui.searching") };
     else notice = { kind: "empty", text: cloneEmptyText(host, query) };
     return {
       rows,
@@ -116,7 +119,7 @@ export function useCloneTab(input: {
       location,
       destination,
       primary: {
-        label: "Clone project",
+        label: i18n.t("addProjectFlow.ui.clone.submit"),
         submit: repository ? () => actions.clone(repository, location) : null,
       },
     };
@@ -165,8 +168,8 @@ export function CloneTab({
         onChangeText={onQueryChange}
         onSubmitEditing={isWeb ? undefined : (view.primary.submit ?? undefined)}
         leading={githubIcon}
-        placeholder="Search GitHub or paste a Git URL"
-        accessibilityLabel="Search GitHub"
+        placeholder={i18n.t("addProjectFlow.ui.clone.searchPlaceholder")}
+        accessibilityLabel={i18n.t("addProjectFlow.ui.clone.searchAccessibility")}
         autoFocus={autoFocus}
         autoCapitalize="none"
         autoCorrect={false}

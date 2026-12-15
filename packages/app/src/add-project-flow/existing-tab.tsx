@@ -8,6 +8,7 @@ import { buildProjectPickerOptions } from "@/components/project-picker-options";
 import { Button } from "@/components/ui/button";
 import { FormTextInput } from "@/components/ui/form-field";
 import { isWeb } from "@/constants/platform";
+import { i18n } from "@/i18n/i18next";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { shortenPath } from "@/utils/shorten-path";
 import type { AddProjectActions } from "./use-add-project-actions";
@@ -52,7 +53,7 @@ export function useExistingTab(input: {
         return {
           id: option.path,
           title: option.kind === "path" ? shortPath : pathBaseName(option.path),
-          subtitle: option.kind === "path" ? "Open this path" : shortPath,
+          subtitle: option.kind === "path" ? i18n.t("addProjectFlow.ui.openThisPath") : shortPath,
           icon: Folder,
           testID: `add-project-flow-folder-${encodeURIComponent(option.path)}`,
         };
@@ -67,19 +68,26 @@ export function useExistingTab(input: {
   const activePath = paths[activeIndex]?.path ?? null;
 
   return useMemo<AddProjectTabView>(() => {
-    const unavailable = canAddProject ? null : "Update the host to add projects";
+    const unavailable = canAddProject ? null : i18n.t("addProjectFlow.ui.existing.unavailable");
     let notice: AddProjectTabView["notice"] = null;
     if (unavailable) notice = { kind: "empty", text: unavailable };
     else if (search.error) notice = { kind: "error", text: search.error };
-    else if (search.pending) notice = { kind: "pending", text: "Searching..." };
-    else notice = { kind: "empty", text: query.trim() ? "No matching folders" : "No folders yet" };
+    else if (search.pending)
+      notice = { kind: "pending", text: i18n.t("addProjectFlow.ui.searching") };
+    else
+      notice = {
+        kind: "empty",
+        text: query.trim()
+          ? i18n.t("addProjectFlow.ui.existing.noMatching")
+          : i18n.t("addProjectFlow.ui.existing.empty"),
+      };
     return {
       rows,
       activeIndex,
       notice,
       unavailable,
       primary: {
-        label: "Open project",
+        label: i18n.t("addProjectFlow.ui.existing.submit"),
         submit: activePath ? () => actions.openFolder(activePath) : null,
       },
     };
@@ -116,8 +124,8 @@ export function ExistingTab({
             onChangeText={onQueryChange}
             onSubmitEditing={isWeb ? undefined : (view.primary.submit ?? undefined)}
             leading={searchIcon}
-            placeholder="Search folders or enter a path"
-            accessibilityLabel="Search folders"
+            placeholder={i18n.t("addProjectFlow.ui.existing.searchPlaceholder")}
+            accessibilityLabel={i18n.t("addProjectFlow.ui.existing.searchAccessibility")}
             autoFocus={autoFocus}
             autoCapitalize="none"
             autoCorrect={false}
@@ -134,7 +142,7 @@ export function ExistingTab({
             disabled={!editable}
             testID="add-project-flow-browse"
           >
-            Browse
+            {i18n.t("addProjectFlow.ui.browse")}
           </Button>
         ) : null}
       </View>
