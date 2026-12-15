@@ -296,11 +296,9 @@ const MutableFileSearchConfigSchema = z
   })
   .passthrough();
 
-export const DEFAULT_IDLE_AUTO_RESTART_CONFIG = {
-  enabled: false,
-  uptimeThresholdMinutes: 240,
-  idleThresholdMinutes: 10,
-} as const;
+// Fork feature: the defaults live in their own schema-free module so lightweight entry points can
+// read them without loading the wire schemas (see idle-auto-restart-defaults.ts).
+export { DEFAULT_IDLE_AUTO_RESTART_CONFIG } from "./idle-auto-restart-defaults.js";
 
 const MutableIdleAutoRestartConfigSchema = z
   .object({
