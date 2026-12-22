@@ -28,7 +28,7 @@ import { useComposerEditingSession, useComposerFullscreen } from "@/composer/edi
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { FileExplorerPane } from "@/components/file-explorer-pane";
 import { FilePane } from "@/file-pane/pane";
-import { workspaceRef } from "@/workspace/ref";
+import { workspaceRef, type WorkspaceRef } from "@/workspace/ref";
 import {
   resolveComposerAttachmentSubmitFormat,
   splitComposerAttachmentsForSubmit,
@@ -351,10 +351,12 @@ function useNewWorkspaceFileNav(input: {
 // The navigation column itself. Rendered only while `showNavPanel` holds; lives
 // outside the screen component so its preview/tree branching stays off the
 // screen's complexity budget.
-// fork: /new 页面还没有工作区，Explorer 的客户端状态（展开路径、过滤词等）按 `server:workspace`
-// 键存放，这里用一个不会与真实工作区 id 冲突的保留 id 把它们隔离开；它只用于客户端键，
-// 不会发给服务端。
-const NEW_WORKSPACE_FILE_NAV_WORKSPACE_ID = "__new-workspace-file-nav__";
+// fork: /new 页面还没有工作区，Explorer 的客户端状态（展开路径、目录列表等）按 `server:workspace`
+// 键存放：用「保留前缀 + 所选目录」造一个伪 ref——不会与真实工作区 id 冲突，切换项目目录时像
+// 换工作区一样整棵树重新初始化；它只用于客户端键，不会发给服务端。
+function newWorkspaceFileNavWorkspace(serverId: string, workspaceRoot: string): WorkspaceRef {
+  return workspaceRef(serverId, `__new-workspace-file-nav__:${workspaceRoot.trim()}`);
+}
 
 function NewWorkspaceFileNavPanel(input: {
   serverId: string;
@@ -379,8 +381,8 @@ function NewWorkspaceFileNavPanel(input: {
   } = input;
   const compact = useIsCompactFormFactor();
   const fileNavWorkspace = useMemo(
-    () => workspaceRef(serverId, NEW_WORKSPACE_FILE_NAV_WORKSPACE_ID),
-    [serverId],
+    () => newWorkspaceFileNavWorkspace(serverId, workspaceRoot),
+    [serverId, workspaceRoot],
   );
   const previewTitle = useMemo(
     () => navPreviewPath?.split("/").findLast(Boolean) ?? navPreviewPath,
