@@ -34,6 +34,7 @@ import type {
   AgentCapabilityFlags,
   AgentUsage,
   AgentMetric,
+  AgentSessionStats,
   AgentPersistenceHandle,
 } from "@getpaseo/protocol/agent-types";
 import type {
@@ -98,6 +99,7 @@ export interface Agent {
   lastUsage?: AgentUsage;
   /** What the provider reports about the session, as label and value rows. */
   sessionMetrics?: AgentMetric[];
+  stats?: AgentSessionStats;
   lastError?: string | null;
   title: string | null;
   cwd: string;

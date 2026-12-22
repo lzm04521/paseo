@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useFetchQuery } from "@/data/query";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
+import { i18n } from "@/i18n/i18next";
 import type { GithubRepositoryChoice } from "./model";
 import { resolveSearch, type SearchResult } from "./search-result";
 
@@ -25,7 +26,7 @@ export function useDirectorySearch(input: {
   const search = useFetchQuery({
     queryKey: ["add-project-flow-directories", hostId, debouncedQuery],
     queryFn: async () => {
-      if (!client) throw new Error("Host is unavailable");
+      if (!client) throw new Error(i18n.t("addProjectFlow.ui.errors.hostUnavailable"));
       const payload = await client.getDirectorySuggestions({
         query: debouncedQuery,
         includeDirectories: true,
@@ -41,7 +42,7 @@ export function useDirectorySearch(input: {
     retry: false,
     staleTimeMs: 15_000,
   });
-  const failed = search.isError ? "Unable to search folders" : null;
+  const failed = search.isError ? i18n.t("addProjectFlow.ui.errors.searchFolders") : null;
   return useMemo(
     () =>
       resolveSearch({
@@ -71,10 +72,11 @@ export function useGithubRepositorySearch(input: {
   const search = useFetchQuery({
     queryKey: ["add-project-flow-github", hostId, debouncedQuery],
     queryFn: async () => {
-      if (!client) throw new Error("Host is unavailable");
+      if (!client) throw new Error(i18n.t("addProjectFlow.ui.errors.hostUnavailable"));
       const payload = await client.searchGithubRepositories({ query: debouncedQuery, limit: 30 });
       let error: string | null = payload.error ?? null;
-      if (!error && payload.available === false) error = "GitHub search is unavailable";
+      if (!error && payload.available === false)
+        error = i18n.t("addProjectFlow.ui.errors.githubUnavailable");
       return {
         hostId,
         query: debouncedQuery,
@@ -87,7 +89,7 @@ export function useGithubRepositorySearch(input: {
     retry: false,
     staleTimeMs: 15_000,
   });
-  const failed = search.isError ? "Unable to search GitHub" : null;
+  const failed = search.isError ? i18n.t("addProjectFlow.ui.errors.searchGithub") : null;
   return useMemo(
     () =>
       resolveSearch({

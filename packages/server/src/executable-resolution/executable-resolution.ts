@@ -53,7 +53,11 @@ function extractAbsolutePathDirs(rawPath: string | undefined): string[] {
     .filter((entry) => entry.length > 0 && isAbsolute(entry));
 }
 
-async function enumerateCandidates(name: string, env?: ProcessEnvRecord): Promise<string[]> {
+async function enumerateCandidates(
+  name: string,
+  env?: ProcessEnvRecord,
+  probe = true,
+): Promise<string[]> {
   const rawPath = env?.PATH !== undefined ? env.PATH : process.env.PATH;
   const absolutePathDirs = extractAbsolutePathDirs(rawPath);
   if (absolutePathDirs.length === 0) {
@@ -68,11 +72,45 @@ async function enumerateCandidates(name: string, env?: ProcessEnvRecord): Promis
   const byDirectory = new Map<string, string[]>(
     absolutePathDirs.map((dir) => [normalizeDirectory(dir), []]),
   );
-  const candidates = await enumerateCandidatesViaLibrary(name, filteredEnv);
+  const candidates = await enumeratePathCandidates(name, filteredEnv, probe);
   for (const candidate of candidates) {
     byDirectory.get(normalizeDirectory(dirname(candidate)))?.push(candidate);
   }
   return Array.from(byDirectory.values()).flat();
+}
+
+async function enumeratePathCandidates(
+  name: string,
+  env: ProcessEnvRecord,
+  probe: boolean,
+): Promise<string[]> {
+  if (probe && process.platform === "win32") {
+    const viaWhere = await enumerateCandidatesViaWindowsWhere(name, env);
+    if (viaWhere.length > 0) {
+      return viaWhere;
+    }
+  }
+  return enumerateCandidatesViaLibrary(name, env);
+}
+
+// 单次子进程完成 PATH 枚举（实测空载 ~0.45s），替代 which 库上百次串行 fs 探测——
+// 后者在事件循环饥饿下会被放大到分钟级（见 F5 诊断 R-B）。
+// where.exe 会先搜当前目录：当前目录不在 PATH 时其命中在调用方按 PATH 目录分组时被丢弃，
+// 在 PATH 时按它的 PATH 位置排序（与 which 库候选同样处理）。
+async function enumerateCandidatesViaWindowsWhere(
+  name: string,
+  env?: ProcessEnvRecord,
+): Promise<string[]> {
+  try {
+    const { stdout } = await execCommand("where.exe", [name], {
+      baseEnv: env,
+      timeout: 3000,
+      killSignal: "SIGKILL",
+    });
+    return Array.from(new Set(stdout.trim().split(/\r?\n/).filter(Boolean)));
+  } catch {
+    return [];
+  }
 }
 
 async function enumerateCandidatesViaLibrary(
@@ -228,7 +266,7 @@ async function findExecutableUncached(
 
   if (process.platform === "win32") {
     return windowsExecutableResolution.find(trimmed, {
-      enumeratePathCandidates: (command) => enumerateCandidates(command, env),
+      enumeratePathCandidates: (command) => enumerateCandidates(command, env, probe),
       probeExecutable: checkCandidate,
       exists: pathExistsAsync,
       localAppData: env?.LOCALAPPDATA,
@@ -241,7 +279,7 @@ async function findExecutableUncached(
     return (await checkCandidate(trimmed, probeTimeoutMs)) ? trimmed : null;
   }
 
-  const candidates = await enumerateCandidates(trimmed, env);
+  const candidates = await enumerateCandidates(trimmed, env, probe);
   for (const candidate of candidates) {
     if (await checkCandidate(candidate, probeTimeoutMs)) {
       return candidate;

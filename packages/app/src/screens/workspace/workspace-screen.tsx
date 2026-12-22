@@ -78,6 +78,7 @@ import { toggleDesktopSidebarsWithCheckoutIntent } from "@/utils/desktop-sidebar
 import {
   isExplorerSidebarOpen,
   openExplorerSidebarView,
+  shouldAutoRevealExplorerSidebar,
   toggleExplorerSidebar,
   useIsExplorerSidebarOpen,
 } from "@/workspace-tabs/explorer-sidebar";
@@ -1457,6 +1458,36 @@ function WorkspaceScreenContent({
   });
   const lastMainPaneId = lastMainPaneRef.current.paneId;
   const hasHydratedWorkspaceLayoutStore = useWorkspaceLayoutStoreHydrated();
+  const autoOpenExplorerSidebar = useSettings((settings) => settings.autoOpenExplorerSidebar);
+  const autoOpenExplorerSidebarView = useSettings(
+    (settings) => settings.autoOpenExplorerSidebarView,
+  );
+  useEffect(() => {
+    // The preference re-arms on every workspace open (mount or key switch) and
+    // after the persisted layouts hydrate; it never closes an open sidebar.
+    // Revealing through the configured view lands the Explorer on that tab.
+    if (
+      !shouldAutoRevealExplorerSidebar({
+        enabled: autoOpenExplorerSidebar,
+        hydrated: hasHydratedWorkspaceLayoutStore,
+        isCompact: isMobile,
+        workspaceKey,
+      })
+    ) {
+      return;
+    }
+    openExplorerSidebarView({
+      isCompact: isMobile,
+      workspaceKey,
+      view: autoOpenExplorerSidebarView,
+    });
+  }, [
+    autoOpenExplorerSidebar,
+    autoOpenExplorerSidebarView,
+    hasHydratedWorkspaceLayoutStore,
+    isMobile,
+    workspaceKey,
+  ]);
   const workspaceSetupStatus = getWorkspaceSetupStatus(workspaceDescriptor);
   const claimFailedSetupSurface = useWorkspaceSetupStore((state) => state.claimFailedSetupSurface);
   const supportsSetupObservation = useHostFeature(normalizedServerId, "workspaceSetupObservation");
@@ -1486,6 +1517,7 @@ function WorkspaceScreenContent({
     workspaceId: normalizedWorkspaceId,
   });
   const openInSidePane = useSettings((settings) => settings.openInSidePane);
+  const explorerFileOpenMode = useSettings((settings) => settings.explorerFileOpenMode);
   const pullRequestOpenLocation = useSettings((settings) => settings.pullRequestOpenLocation);
   const sheets = useWorkspaceLayoutStore(
     (state) => state.sheetsByWorkspace[workspaceKey] ?? NO_SHEETS,
@@ -2526,6 +2558,18 @@ function WorkspaceScreenContent({
           }
         },
         onOpenPreferredTarget: (target, source) => {
+          // fork: "tab" mode skips preview-tab reuse — an open file is revealed, a new
+          // file gets its own tab instead of replacing the pane's preview. Both helpers
+          // reveal the tab themselves since upstream v0.22.
+          if (explorerFileOpenMode === "tab" && target.kind === "file") {
+            openPreferredWorkspaceTarget({
+              workspaceKey,
+              target,
+              source,
+              preferences: openInSidePane,
+            });
+            return;
+          }
           openPreferredWorkspacePreview({
             workspaceKey,
             explorerSidebarPaneId,
@@ -2575,6 +2619,7 @@ function WorkspaceScreenContent({
       canRenderDesktopPaneSplits,
       openImportSheet,
       openInSidePane,
+      explorerFileOpenMode,
       workspace,
       workspaceKey,
       explorerSidebarPaneId,
@@ -2940,6 +2985,7 @@ function WorkspaceScreenContent({
             onReopenClosedTab={commands.tabs.reopenClosed}
             importAgentDisabled={!canOpenImportSheet}
             copyPathDisabled={!workspaceDirectory}
+            onCreateTerminal={handleCreateTerminal}
             onCreateTerminalWithProfile={handleCreateTerminalWithProfile}
             onCreateBrowser={handleCreateBrowserTab}
             onOpenImportSheet={openImportSheet}
@@ -2964,6 +3010,7 @@ function WorkspaceScreenContent({
       handleCopyBranchName,
       handleCopyWorkspacePath,
       handleCreateBrowserTab,
+      handleCreateTerminal,
       handleCreateTerminalWithProfile,
       handleOpenSetupTab,
       commands,

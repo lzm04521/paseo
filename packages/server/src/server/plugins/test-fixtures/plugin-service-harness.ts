@@ -22,6 +22,8 @@ export function createPluginTestStore(
     autoArchiveAfterMerge: false,
     enableTerminalAgentHooks: false,
     appendSystemPrompt: "",
+    // fork: `claudeImageDowngrade` is a required daemon config field on this build.
+    claudeImageDowngrade: "off",
     pluginsEnabled: true,
     plugins,
   });

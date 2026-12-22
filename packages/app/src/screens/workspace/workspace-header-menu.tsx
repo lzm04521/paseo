@@ -38,6 +38,7 @@ import {
   resolveTerminalProfiles,
 } from "@getpaseo/protocol/terminal-profiles";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { POWERSHELL_PROFILE } from "@/terminal/built-in-shell-profiles";
 import type { Theme } from "@/styles/theme";
 import {
   useWorkspaceScriptsMenuPages,
@@ -61,6 +62,7 @@ const MENU_COPY_ICON = <ThemedCopy size={16} uniProps={mutedColorMapping} />;
 const MENU_REOPEN_CLOSED_ICON = <ThemedRotateCcw size={16} uniProps={mutedColorMapping} />;
 const MENU_ARCHIVE_ICON = <ThemedArchive size={16} uniProps={mutedColorMapping} />;
 const MENU_SETTINGS_ICON = <ThemedSettings size={16} uniProps={mutedColorMapping} />;
+const MENU_NEW_TERMINAL_ICON = <TerminalProfileIcon iconKey={undefined} size={16} />;
 function WorkspaceHeaderMenuTriggerIcon() {
   return (
     <ThemedEllipsis
@@ -257,6 +259,8 @@ export interface WorkspaceHeaderMenuMobileProps extends WorkspaceHeaderWorkspace
   createTerminalDisabled: boolean;
   canReopenClosedTab: boolean;
   onReopenClosedTab: () => void;
+  // fork: 「打开 cmd」入口；紧凑布局下由 workspace screen 传入，上游调用方不传则不渲染
+  onCreateTerminal?: () => void;
   onCreateTerminalWithProfile: (profile: TerminalProfile, paneId?: string) => void;
   onCreateBrowser: (input?: { paneId?: string }) => void;
 }
@@ -276,6 +280,7 @@ export function WorkspaceHeaderMenuMobile({
   createTerminalDisabled,
   canReopenClosedTab,
   onReopenClosedTab,
+  onCreateTerminal,
   onCreateTerminalWithProfile,
   onCreateBrowser,
   pane,
@@ -334,6 +339,10 @@ export function WorkspaceHeaderMenuMobile({
     ),
     [canReopenClosedTab, onReopenClosedTab, reopenShortcut, t],
   );
+
+  const handleCreatePowerShell = useCallback(() => {
+    onCreateTerminalWithProfile(POWERSHELL_PROFILE);
+  }, [onCreateTerminalWithProfile]);
 
   return (
     <DropdownMenu compactMode="sheet">
@@ -413,6 +422,22 @@ export function WorkspaceHeaderMenuMobile({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>{t("workspace.tabs.actions.terminalProfilesMenu")}</DropdownMenuLabel>
+        <DropdownMenuItem
+          testID="workspace-header-new-terminal"
+          leading={MENU_NEW_TERMINAL_ICON}
+          disabled={createTerminalDisabled}
+          onSelect={onCreateTerminal}
+        >
+          {t("workspace.tabs.actions.openCmd")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          testID="workspace-header-new-powershell"
+          leading={MENU_NEW_TERMINAL_ICON}
+          disabled={createTerminalDisabled}
+          onSelect={handleCreatePowerShell}
+        >
+          {t("workspace.tabs.actions.openPowerShell")}
+        </DropdownMenuItem>
         {profiles.map((profile) => (
           <HeaderMenuProfileItem
             key={profile.id}

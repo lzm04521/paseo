@@ -23,6 +23,7 @@ import {
 } from "./workspace-runtime-store/index.js";
 import type { PluginRegistries } from "@getpaseo/protocol/plugin-registry";
 import { describeHookWorkspace } from "./plugins/lifecycle/index.js";
+import { randomUUID } from "node:crypto";
 import express from "express";
 import { createServer as createHTTPServer, type IncomingMessage, type ServerResponse } from "http";
 import { constants } from "fs";
@@ -140,6 +141,7 @@ import {
 import type { PaseoToolRuntimeContext } from "./agent/tools/types.js";
 import { createAgentProviderRuntime } from "./agent/provider-runtime.js";
 import { PROVIDER_BACKGROUND_REFRESH_INTERVAL_MS } from "./agent/provider-refresh-schedule.js";
+import { migrateLegacyImageDowngrade } from "./agent/providers/claude/image-downgrade.js";
 import { bootstrapWorkspaceRegistries } from "./workspace-registry-bootstrap.js";
 import { WorkspaceReconciliationService } from "./workspace-reconciliation-service.js";
 import {
@@ -156,7 +158,11 @@ import {
   resolveDaemonToolsFromMutableConfig,
   type ResolvedDaemonToolsConfig,
 } from "./tools-config.js";
-import { createOrchestrationSkills } from "./orchestration-skills/index.js";
+import {
+  createOrchestrationSkills,
+  resolveSkillTargets,
+  resolveSkillsHome,
+} from "./orchestration-skills/index.js";
 import {
   resolveReloadableConfig,
   resolveListenAddress,
@@ -201,6 +207,8 @@ import type {
   PluginSource,
   TerminalProfile,
 } from "@getpaseo/protocol/messages";
+import { DEFAULT_IDLE_AUTO_RESTART_CONFIG } from "@getpaseo/protocol/messages";
+import { agentCountsAsBusy, startIdleRestartWatchdog } from "./idle-restart-watchdog.js";
 import type {
   AgentProviderRuntimeSettingsMap,
   ProviderOverride,
@@ -416,9 +424,15 @@ export interface PaseoDaemonConfig {
   autoArchiveAfterMerge?: boolean;
   enableTerminalAgentHooks?: boolean;
   appendSystemPrompt?: string;
+  claudeImageDowngrade?: "off" | "on";
+  idleAutoRestart?: MutableDaemonConfig["idleAutoRestart"];
+  fileSearch?: MutableDaemonConfig["fileSearch"];
+  powershellPath?: string;
   terminalProfiles?: TerminalProfile[];
   agentProfiles?: AgentProfile[];
   skillSelection?: AgentSkillSelection;
+  /** Root the orchestration skills install into, instead of the daemon user's home. */
+  skillsHome?: string;
   pluginsEnabled?: boolean;
   plugins?: Record<string, PluginSource>;
   pluginRegistries?: PluginRegistries;
@@ -506,6 +520,47 @@ export interface PaseoDaemonDependencies {
     daemonStatusRpc?: boolean;
     relayConfig?: boolean;
   };
+  idleRestartWatchdog?: {
+    tickMs?: number;
+    now?: () => number;
+  };
+}
+
+function startDaemonIdleRestartWatchdog(input: {
+  dependencies: PaseoDaemonDependencies;
+  daemonConfigStore: DaemonConfigStore;
+  agentManager: AgentManager;
+  logger: Logger;
+  onLifecycleIntent: ((intent: DaemonLifecycleIntent) => void) | undefined;
+}): { stop(): void; getIdleSince(): number | null; getStartedAt(): number } {
+  const watchdogOptions = input.dependencies.idleRestartWatchdog ?? {};
+  return startIdleRestartWatchdog({
+    getConfig: () => input.daemonConfigStore.get().idleAutoRestart,
+    isBusy: () => input.agentManager.listAgents().some(agentCountsAsBusy),
+    now: watchdogOptions.now ?? Date.now,
+    tickMs: watchdogOptions.tickMs,
+    onTrigger: (info) => {
+      input.logger.warn(
+        {
+          reason: "idle_auto_restart",
+          uptimeMinutes: info.uptimeMinutes,
+          idleMinutes: info.idleMinutes,
+          agentsByLifecycle: input.agentManager.getMetricsSnapshot().byLifecycle,
+          configuredThresholds: info.thresholds,
+        },
+        "Idle auto-restart triggered",
+      );
+      input.onLifecycleIntent?.({
+        type: "restart",
+        clientId: "idle-auto-restart-watchdog",
+        requestId: randomUUID(),
+        reason: "idle_auto_restart",
+        // 上游 #7644：终端程序由独立 worker 托管，重启 daemon 时保留终端。
+        // idle 重启只为回收资源，不应顺带杀掉终端会话。
+        keepTerminals: true,
+      });
+    },
+  });
 }
 
 function resolveBuiltinPluginLoader(dependencies: PaseoDaemonDependencies): BuiltinPluginLoader {
@@ -578,6 +633,31 @@ function isListenOverridden(config: PaseoDaemonConfig): boolean {
   return config.configReload?.overrideControlledPaths.includes("daemon.listen") === true;
 }
 
+// Fork daemon-config defaults (image downgrade, idle auto-restart, file search)
+// kept in one helper so the initial-config literal stays under the lint
+// complexity budget as upstream keeps adding fields.
+function resolveForkDaemonDefaults(config: ResolvedDaemonSettings) {
+  return {
+    claudeImageDowngrade: config.claudeImageDowngrade ?? "off",
+    idleAutoRestart: config.idleAutoRestart ?? { ...DEFAULT_IDLE_AUTO_RESTART_CONFIG },
+    fileSearch: config.fileSearch,
+    ...(config.powershellPath !== undefined ? { powershellPath: config.powershellPath } : {}),
+  };
+}
+
+// Fork feature: fold the pre-settings-era claude-image-downgrade.json into the
+// daemon config store once, then delete the legacy file.
+function migrateLegacyImageDowngradeIntoStore(
+  daemonConfigStore: DaemonConfigStore,
+  paseoHome: string,
+  logger: Logger,
+): void {
+  const legacyDowngradeMode = migrateLegacyImageDowngrade(paseoHome, logger);
+  if (legacyDowngradeMode === "on") {
+    daemonConfigStore.patch({ claudeImageDowngrade: "on" });
+  }
+}
+
 function createInitialMutableDaemonConfig(config: ResolvedDaemonSettings): MutableDaemonConfig {
   const providers = config.providerOverrides ?? {};
   const tools = resolveDaemonToolsFromConfigOptions({
@@ -620,6 +700,7 @@ function createInitialMutableDaemonConfig(config: ResolvedDaemonSettings): Mutab
     pluginsEnabled: config.pluginsEnabled ?? false,
     plugins: config.plugins ?? {},
     skills: { selection: config.skillSelection },
+    ...resolveForkDaemonDefaults(config),
   };
 
   if (config.terminalProfiles !== undefined) {
@@ -753,10 +834,13 @@ async function assemblePaseoDaemon({
       },
     },
   });
-  const orchestrationSkills = createOrchestrationSkills(daemonConfigStore);
+  const orchestrationSkills = createOrchestrationSkills(daemonConfigStore, () =>
+    resolveSkillTargets(resolveSkillsHome(config.skillsHome)),
+  );
   void orchestrationSkills.autoUpdate().catch((error) => {
     logger.error({ err: error }, "Failed to maintain orchestration skills at startup");
   });
+  migrateLegacyImageDowngradeIntoStore(daemonConfigStore, config.paseoHome, logger);
   const browserToolsPolicy = new DaemonConfigBrowserToolsPolicy(daemonConfigStore);
   const browserToolsBroker = new BrowserToolsBroker({});
   const tunnelManager = new TunnelManager({ logger });
@@ -1145,6 +1229,7 @@ async function assemblePaseoDaemon({
       isDev: config.isDev === true,
       extraClients: config.agentClients,
       backgroundRefresh: { intervalMs: PROVIDER_BACKGROUND_REFRESH_INTERVAL_MS },
+      getDaemonConfig: () => daemonConfigStore.get(),
     },
   });
   const providerSnapshotManager = agentProviderRuntime.snapshotManager;
@@ -1221,6 +1306,14 @@ async function assemblePaseoDaemon({
   const unsubscribeObservedUsage = agentManager.onUsageObserved((agentId, observation) =>
     pluginRuntime.observeUsage(agentId, observation),
   );
+
+  const idleRestartWatchdog = startDaemonIdleRestartWatchdog({
+    dependencies,
+    daemonConfigStore,
+    agentManager,
+    logger,
+    onLifecycleIntent: config.onLifecycleIntent,
+  });
 
   const detachAgentStoragePersistence = attachAgentStoragePersistence(
     logger,
@@ -2339,6 +2432,10 @@ async function assemblePaseoDaemon({
               mcpServer,
               workspaceArchiveFactory,
               projectIconStore,
+              {
+                getIdleSince: () => idleRestartWatchdog.getIdleSince(),
+                getStartedAt: () => idleRestartWatchdog.getStartedAt(),
+              },
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();
@@ -2456,6 +2553,7 @@ async function assemblePaseoDaemon({
       const keepTerminals = options?.keepTerminals === true;
       let terminalShutdownError: unknown = null;
       agentMcpTokens.clear();
+      idleRestartWatchdog.stop();
       // Stop tracking plugin provider registrations before anything tears plugins
       // down, so plugin shutdown cannot withdraw a provider from under an agent
       // that is still open. Plugins themselves are stopped once every session

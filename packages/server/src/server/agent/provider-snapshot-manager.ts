@@ -36,6 +36,7 @@ import {
 import { ProviderCatalogCache } from "./provider-catalog-cache.js";
 import {
   raceProviderRefreshAbort,
+  raceProviderRefreshDeadline,
   runProviderRefreshWithDeadline,
 } from "./provider-refresh-deadline.js";
 import type { ManagedAgent } from "./agent-manager.js";
@@ -95,6 +96,8 @@ const PROBE_SHUTDOWN_GRACE_MS = 10_000;
  * keeps its target rather than holding up every other workspace's refresh.
  */
 const WORKSPACE_DIRECTORY_CHECK_TIMEOUT_MS = 1_000;
+const DEFAULT_AVAILABILITY_TIMEOUT_MS = 10_000;
+const AVAILABILITY_TIMEOUT_ENV_VAR = "PASEO_PROVIDER_AVAILABILITY_TIMEOUT_MS";
 export const GLOBAL_PROVIDER_SNAPSHOT_KEY = "paseo:global";
 
 function validRefreshDeadline(value: unknown): number | undefined {
@@ -113,6 +116,25 @@ function providerRefreshDeadline(configured: number | undefined): number {
     validRefreshDeadline(Number(process.env[PROVIDER_REFRESH_DEADLINE_ENV])) ??
     DEFAULT_REFRESH_TIMEOUT_MS
   );
+}
+
+function resolveAvailabilityTimeoutMs(option: number | undefined): number {
+  if (
+    typeof option === "number" &&
+    Number.isSafeInteger(option) &&
+    option > 0 &&
+    option <= MAX_REFRESH_TIMEOUT_MS
+  ) {
+    return option;
+  }
+  const fromEnv = process.env[AVAILABILITY_TIMEOUT_ENV_VAR];
+  if (fromEnv) {
+    const parsed = Number(fromEnv);
+    if (Number.isSafeInteger(parsed) && parsed > 0 && parsed <= MAX_REFRESH_TIMEOUT_MS) {
+      return parsed;
+    }
+  }
+  return DEFAULT_AVAILABILITY_TIMEOUT_MS;
 }
 
 function resolveDiagnosticTimeoutMs(option: number | undefined, refreshTimeoutMs: number): number {
@@ -159,6 +181,7 @@ export interface ProviderSnapshotManagerOptions {
   isDev?: boolean;
   extraClients?: Partial<Record<AgentProvider, AgentClient>>;
   refreshTimeoutMs?: number;
+  availabilityTimeoutMs?: number;
   diagnosticTimeoutMs?: number;
   statWorkspaceDirectory?: (cwd: string) => Promise<unknown>;
   openCodeBridge?: OpenCodeBridge;
@@ -166,6 +189,7 @@ export interface ProviderSnapshotManagerOptions {
   catalogCachePath?: string;
   /** Refreshes enabled providers in the background; omitted, catalogues refresh only on request. */
   backgroundRefresh?: ProviderBackgroundRefreshOptions;
+  getDaemonConfig?: () => MutableDaemonConfig;
 }
 
 export interface ProviderBackgroundRefreshOptions {
@@ -318,6 +342,7 @@ export class ProviderSnapshotManager {
   private readonly stopped = new AbortController();
   private readonly runningProbes = new Set<Promise<void>>();
   private refreshTimeoutMs: number;
+  private availabilityTimeoutMs: number;
   private diagnosticTimeoutMs: number;
   private readonly logger: Logger;
   private readonly workspaceGitService?: Pick<WorkspaceGitService, "resolveRepoRoot">;
@@ -325,6 +350,7 @@ export class ProviderSnapshotManager {
   private readonly openCodeBridge?: OpenCodeBridge;
   private readonly isDev: boolean;
   private readonly extraClients: Partial<Record<AgentProvider, AgentClient>>;
+  private readonly getDaemonConfig?: () => MutableDaemonConfig;
   private runtimeSettings: AgentProviderRuntimeSettingsMap | undefined;
   private providerOverrides: Record<string, ProviderOverride> | undefined;
   private baseProviderOverrides: Record<string, ProviderOverride> | undefined;
@@ -357,10 +383,12 @@ export class ProviderSnapshotManager {
     this.openCodeBridge = options.openCodeBridge;
     this.isDev = options.isDev === true;
     this.extraClients = options.extraClients ?? {};
+    this.getDaemonConfig = options.getDaemonConfig;
     this.runtimeSettings = options.runtimeSettings;
     this.providerOverrides = options.providerOverrides;
     this.baseProviderOverrides = options.providerOverrides;
     this.refreshTimeoutMs = providerRefreshDeadline(options.refreshTimeoutMs);
+    this.availabilityTimeoutMs = resolveAvailabilityTimeoutMs(options.availabilityTimeoutMs);
     this.diagnosticTimeoutMs = resolveDiagnosticTimeoutMs(
       options.diagnosticTimeoutMs,
       this.refreshTimeoutMs,
@@ -1079,8 +1107,9 @@ export class ProviderSnapshotManager {
     }
   }
 
-  setRefreshTimeoutMs(refreshTimeoutMs: number | undefined): void {
+  setRefreshTimeoutMs(refreshTimeoutMs: number | undefined, availabilityTimeoutMs?: number): void {
     this.refreshTimeoutMs = providerRefreshDeadline(refreshTimeoutMs);
+    this.availabilityTimeoutMs = resolveAvailabilityTimeoutMs(availabilityTimeoutMs);
     this.diagnosticTimeoutMs = resolveDiagnosticTimeoutMs(undefined, this.refreshTimeoutMs);
   }
 
@@ -1142,6 +1171,7 @@ export class ProviderSnapshotManager {
       managedProcesses: this.managedProcesses,
       openCodeBridge: this.openCodeBridge,
       isDev: this.isDev,
+      getDaemonConfig: this.getDaemonConfig,
     });
 
     for (const [provider, client] of Object.entries(this.extraClients) as Array<
@@ -1557,13 +1587,17 @@ export class ProviderSnapshotManager {
           const availability = await context.runActivity("availability", () =>
             raceProviderRefreshAbort(
               context.signal,
-              client.checkAvailability
-                ? client.checkAvailability(context.signal, catalogOptions)
-                : client.isAvailable(context.signal, catalogOptions).then(
-                    (available): AgentClientAvailability => ({
-                      status: available ? "available" : "unavailable",
-                    }),
-                  ),
+              raceProviderRefreshDeadline(
+                client.checkAvailability
+                  ? client.checkAvailability(context.signal, catalogOptions)
+                  : client.isAvailable(context.signal, catalogOptions).then(
+                      (available): AgentClientAvailability => ({
+                        status: available ? "available" : "unavailable",
+                      }),
+                    ),
+                this.availabilityTimeoutMs,
+                `Provider availability check for ${definition.label}`,
+              ),
             ),
           );
           if (availability.status === "unavailable") {

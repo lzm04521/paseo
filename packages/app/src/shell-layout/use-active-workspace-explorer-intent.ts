@@ -11,12 +11,13 @@ import {
 } from "@/stores/workspace-layout-store";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 
-const DEFAULT_EXPLORER_PREFERRED_WIDTH = 320;
 const EMPTY_EXPLORER_TABS: WorkspaceTab[] = [];
 
 export interface ActiveWorkspaceExplorerIntent {
   readonly open: boolean;
-  readonly preferredWidth: number;
+  // Fork: no fixed pixel fallback here — an unset width falls through to the
+  // explorerSidebarWidthPercent setting (see shell-layout/solver.ts).
+  readonly preferredWidth?: number;
   readonly minWidth: number;
 }
 
@@ -35,11 +36,8 @@ export function useActiveWorkspaceExplorerIntent(input: {
       ? selectIsExplorerSidebarVisible(state, activeWorkspaceKey)
       : false,
   );
-  const preferredWidth = useWorkspaceLayoutStore(
-    (state) =>
-      (activeWorkspaceKey
-        ? state.explorerSidebarWidthByWorkspace[activeWorkspaceKey]
-        : undefined) ?? DEFAULT_EXPLORER_PREFERRED_WIDTH,
+  const preferredWidth = useWorkspaceLayoutStore((state) =>
+    activeWorkspaceKey ? state.explorerSidebarWidthByWorkspace[activeWorkspaceKey] : undefined,
   );
   const activeWorkspaceLayout = useWorkspaceLayoutStore((state) =>
     open && activeWorkspaceKey ? (state.layoutByWorkspace[activeWorkspaceKey] ?? null) : null,

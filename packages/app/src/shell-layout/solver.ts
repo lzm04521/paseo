@@ -143,7 +143,8 @@ function resolveTrailingWidth(input: {
   canDockSidebars: boolean;
   viewportWidth: number;
   workspaceRowWidth: number;
-  requestedWidth: number;
+  requestedWidth?: number;
+  defaultWidthRatio?: number;
   minWidth: number;
 }): number {
   if (input.placement === "dock") {
@@ -151,6 +152,7 @@ function resolveTrailingWidth(input: {
       requestedWidth: input.requestedWidth,
       containerWidth: input.workspaceRowWidth,
       minWidth: input.minWidth,
+      defaultWidthRatio: input.defaultWidthRatio,
     });
   }
   return input.canDockSidebars ? 0 : input.viewportWidth;
@@ -465,6 +467,7 @@ export function solveShellLayout(viewport: ViewportSnapshot, intent: ShellIntent
     viewportWidth: viewport.width,
     workspaceRowWidth,
     requestedWidth: intent.trailingPreferredWidth,
+    defaultWidthRatio: intent.trailingDefaultWidthRatio,
     minWidth: effectiveTrailingMinWidth,
   });
   const centerWidth = Math.max(

@@ -618,6 +618,8 @@ interface AdaptiveModalSheetBaseProps {
   testID?: string;
   /** Override the max width of the desktop card. */
   desktopMaxWidth?: number;
+  /** Override the max height cap of the desktop card (default 85%). */
+  desktopMaxHeight?: DimensionValue;
   presentation?: "push" | "replace";
   /** Full body viewport below the header, including space beyond the content. */
   bodyStyle?: StyleProp<ViewStyle>;
@@ -811,6 +813,7 @@ function AdaptiveModalSheetPresentation({
   snapPoints,
   testID,
   desktopMaxWidth,
+  desktopMaxHeight,
   desktopHeight,
   scrollable = true,
   presentation,
@@ -865,9 +868,10 @@ function AdaptiveModalSheetPresentation({
       styles.desktopCard,
       hasFixedDesktopHeight && { height: desktopHeight },
       desktopMaxWidth != null && { maxWidth: desktopMaxWidth },
+      desktopMaxHeight != null && { maxHeight: desktopMaxHeight },
       isWeb && WEB_ENTER_STYLE,
     ],
-    [desktopMaxWidth, desktopHeight, hasFixedDesktopHeight],
+    [desktopMaxHeight, desktopMaxWidth, desktopHeight, hasFixedDesktopHeight],
   );
   const desktopOverlayStyle = useMemo(
     () => [
