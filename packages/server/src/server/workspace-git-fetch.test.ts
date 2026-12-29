@@ -15,11 +15,20 @@ import {
   parseWorkspaceGitRefs,
 } from "./workspace-git-fetch.js";
 import { WorkspaceGitServiceImpl } from "./workspace-git-service.js";
+import type { WorkspaceGitObservationSchedulePolicy } from "./workspace-git-service.js";
 import { runGitRepositoryOperation } from "../utils/git-repository-queue.js";
 import { isGitVersionAtLeast, readGitVersion } from "../utils/git-version.js";
 import { runGitCommand, type RunGitCommand } from "../utils/run-git-command.js";
 import { execFileSync } from "node:child_process";
 import { readdir } from "node:fs/promises";
+
+// fork: 「注册即建立观察并在后台刷新」的用例按即时调度编写；fork 的启动错峰（F1）默认有 30s
+// 宽限，这里注入零宽限策略恢复即时行为（与 checkout-git-spawn-budget.test.ts 的同名常量一致）。
+const IMMEDIATE_OBSERVATION_SCHEDULE_POLICY: WorkspaceGitObservationSchedulePolicy = {
+  bootGraceMs: 0,
+  staggerMs: 0,
+  jitterMs: 0,
+};
 
 // Git 2.41 added `fetch --porcelain`, which enables the 1-spawn dry-run no-op fast path.
 const SUPPORTS_FETCH_PORCELAIN = isGitVersionAtLeast(await readGitVersion(), [2, 41]);
@@ -821,6 +830,7 @@ describe("fetchWorkspaceGitRemotes with several remotes", () => {
         reportFetched = resolve;
       });
       const service = new WorkspaceGitServiceImpl({
+        observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
         logger: pino({ level: "silent" }),
         paseoHome: join(root, "paseo-home"),
         deps: {

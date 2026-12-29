@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -10,6 +10,7 @@ import { createCardRowGeometry } from "@/components/ui/control-geometry";
 import { settingsStyles } from "@/styles/settings";
 import { buildProviderDefinitions } from "@/utils/provider-definitions";
 import { useCanAddProvider, type AddProvider } from "./add-provider-action";
+import { AddCustomProviderSheet } from "@/screens/settings/add-custom-provider-sheet";
 import { AddProviderSheet } from "./add-provider-sheet";
 import type { ProviderEntry } from "./provider-config";
 import { useProviderDetail } from "./provider-detail";
@@ -55,12 +56,25 @@ export function ProviderList({
     },
     [closeAddProvider, onOpenProvider],
   );
-  const { entries, isLoading } = useProvidersSnapshot(serverId);
+  const { entries, isLoading, refresh } = useProvidersSnapshot(serverId);
   const listed = useMemo(() => readListedProviders(entries), [entries]);
   const { rows, canReorder, reorder } = useProviderOrder(serverId, listed);
   const handleReorder = useCallback(
     (next: ListedRow[]) => reorder(next.map((row) => row.id)),
     [reorder],
+  );
+  // Fork: a hand-written Claude-compatible provider (endpoint, token, model source), next to the
+  // catalog.
+  const [addingCustom, setAddingCustom] = useState(false);
+  const openAddCustom = useCallback(() => setAddingCustom(true), []);
+  const closeAddCustom = useCallback(() => setAddingCustom(false), []);
+  const handleCustomAdded = useCallback(
+    (providerId: string) => {
+      setAddingCustom(false);
+      void refresh([providerId]);
+      onOpenProvider(providerId);
+    },
+    [onOpenProvider, refresh],
   );
   const renderProvider = useCallback(
     ({ item, isDragging }: SortableListRenderItemInfo<ListedRow>) => (
@@ -104,6 +118,11 @@ export function ProviderList({
           onPress={addProvider.open}
           testID="provider-list-add-row"
         />
+        <SettingsAddRow
+          label={t("settings.providers.addCustom.button")}
+          onPress={openAddCustom}
+          testID="add-custom-provider-row"
+        />
       </SettingsCard>
     );
   }
@@ -121,6 +140,15 @@ export function ProviderList({
           onClose={closeAddProvider}
           onAdded={handleAdded}
           frame={sheetFrame}
+        />
+      ) : null}
+      {canAdd ? (
+        <AddCustomProviderSheet
+          serverId={serverId}
+          visible={addingCustom}
+          onClose={closeAddCustom}
+          existingProviderIds={rows.map((row) => row.id)}
+          onAdded={handleCustomAdded}
         />
       ) : null}
     </>

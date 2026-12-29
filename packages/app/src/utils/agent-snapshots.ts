@@ -50,6 +50,11 @@ function projectActiveTurn(
   };
 }
 
+// fork: 会话统计（stats 面板数据源），没有时不带该字段。
+function projectSessionStats(agent: Agent): Pick<AgentSnapshotPayload, "stats"> {
+  return agent.stats ? { stats: agent.stats } : {};
+}
+
 export function derivePendingPermissionKey(
   agentId: string,
   request: AgentPermissionRequest,
@@ -90,6 +95,7 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     ...(agent.usageScopeKey ? { usageScopeKey: agent.usageScopeKey } : {}),
     ...(agent.lastUsage ? { lastUsage: agent.lastUsage } : {}),
     ...(agent.sessionMetrics ? { sessionMetrics: agent.sessionMetrics } : {}),
+    ...projectSessionStats(agent),
     ...(agent.lastError ? { lastError: agent.lastError } : {}),
     title: agent.title,
     labels: agent.labels,
@@ -140,6 +146,7 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
     usageScopeKey: snapshot.usageScopeKey,
     lastUsage: snapshot.lastUsage,
     sessionMetrics: snapshot.sessionMetrics,
+    stats: snapshot.stats,
     lastError: snapshot.lastError ?? null,
     title: snapshot.title ?? null,
     cwd: snapshot.cwd,

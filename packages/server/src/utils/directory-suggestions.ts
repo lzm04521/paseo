@@ -52,6 +52,12 @@ export interface SearchDirectoryEntriesOptions {
   readTimeoutMs?: number;
   // Lists a folder. Defaults to the filesystem.
   readDirectory?: ReadDirectory;
+  /**
+   * Top-level workspace directory names whose `.gitignore` exclusion is bypassed for `@`-mention
+   * discovery. Defaults to {@link DEFAULT_GIT_IGNORE_PATH_OVERRIDES}; an explicit array (even
+   * empty) fully replaces it.
+   */
+  gitIgnorePathOverrides?: readonly string[];
 }
 
 interface QueryPlan {
@@ -147,6 +153,18 @@ export const WORKSPACE_SEARCH_HIDDEN_DIRECTORIES = [
   ".paseo",
   ".vscode",
 ] as const;
+/**
+ * Built-in code default for `@`-mention file suggestions: top-level workspace directory names
+ * whose `.gitignore` exclusion is bypassed so files under them stay selectable even when a
+ * workspace has chosen to ignore them. Matched case-insensitively against the first path segment
+ * below the workspace root — only a workspace-rooted `doc/`, `docs/`, or `handoff/` is overridden,
+ * never a nested directory of the same name.
+ *
+ * Callers override this list via `SearchDirectoryEntriesOptions.gitIgnorePathOverrides`. The daemon
+ * resolves the effective list from `$PASEO_HOME/config.json` `fileSearch.gitIgnoreOverrides`; an
+ * explicit array (even empty) fully replaces this default, and omitting the option keeps it.
+ */
+export const DEFAULT_GIT_IGNORE_PATH_OVERRIDES = ["doc", "docs", "handoff"] as const;
 const IGNORED_DIRECTORY_NAMES = new Set([
   "node_modules",
   "venv",
@@ -352,6 +370,7 @@ function buildSearchInput({
     readTimeoutMs: options.readTimeoutMs,
     signal,
     found: [],
+    gitIgnorePathOverrides: options.gitIgnorePathOverrides ?? DEFAULT_GIT_IGNORE_PATH_OVERRIDES,
   };
 }
 
@@ -395,6 +414,7 @@ interface SearchInput {
   signal: AbortSignal;
   // Matches ranked so far, so a search cut off at its deadline still has them.
   found: RankedEntry[];
+  gitIgnorePathOverrides: readonly string[];
 }
 
 async function searchChildren(input: SearchInput): Promise<RankedEntry[]> {
@@ -546,6 +566,8 @@ function shouldDiscover(entry: ChildEntry, input: SearchInput): boolean {
 // resolves to a path with different ancestors, so it still needs the full walk.
 function isNewlyGitIgnored(entry: ChildEntry, input: SearchInput): boolean {
   if (entry.viaSymlink) return isGitIgnoredPath(entry.resolvedPath, input);
+  // Fork: top-level gitignore override (doc/docs/handoff…) survives the fast set lookup.
+  if (isGitIgnoreOverridePath(entry.resolvedPath, input)) return false;
   return input.gitIgnoredPaths.has(entry.resolvedPath);
 }
 
@@ -565,6 +587,7 @@ function isInsideExcludedPath(absolutePath: string, input: SearchInput): boolean
 }
 
 function isGitIgnoredPath(absolutePath: string, input: SearchInput): boolean {
+  if (isGitIgnoreOverridePath(absolutePath, input)) return false;
   let candidate = absolutePath;
   while (candidate !== input.root && isPathInsideRoot(input.root, candidate)) {
     if (input.gitIgnoredPaths.has(candidate)) return true;
@@ -589,6 +612,28 @@ function rankSuggestion(entry: TraversedEntry, input: SearchInput): RankedEntry 
   return query && input.matchMode !== "suffix" && ranked.matchTier === NO_MATCH_TIER
     ? null
     : ranked;
+}
+
+function topSegmentBelowRoot(absolutePath: string, root: string): string | null {
+  const relative = path.relative(root, absolutePath);
+  if (
+    relative === "" ||
+    relative === "." ||
+    relative.startsWith("..") ||
+    path.isAbsolute(relative)
+  ) {
+    return null;
+  }
+  const firstSeparator = relative.indexOf(path.sep);
+  const topSegment = firstSeparator === -1 ? relative : relative.slice(0, firstSeparator);
+  return topSegment === "" ? null : topSegment;
+}
+
+function isGitIgnoreOverridePath(absolutePath: string, input: SearchInput): boolean {
+  const topSegment = topSegmentBelowRoot(absolutePath, input.root);
+  if (!topSegment) return false;
+  const lower = topSegment.toLowerCase();
+  return input.gitIgnorePathOverrides.some((override) => override.toLowerCase() === lower);
 }
 
 function rank(entry: TraversedEntry, input: SearchInput): RankedEntry {

@@ -22,6 +22,8 @@ import type {
 import { ProviderOverrideSchema } from "./agent/provider-launch-config.js";
 import { AgentProviderSchema } from "@getpaseo/protocol/provider-manifest";
 import { createEnvironmentPasswordSeed } from "./auth/daemon-password-store.js";
+import type { MutableDaemonConfig } from "@getpaseo/protocol/messages";
+import { DEFAULT_IDLE_AUTO_RESTART_CONFIG } from "@getpaseo/protocol/idle-auto-restart-defaults";
 import { resolveSpeechConfig } from "./speech/speech-config-resolver.js";
 import { readSpeechSettings } from "./speech/speech-settings.js";
 import { mergeHostnames, parseHostnamesEnv, type HostnamesConfig } from "./hostnames.js";
@@ -635,6 +637,35 @@ function resolveToolsConfig(
   };
 }
 
+function resolveClaudeImageDowngrade(
+  persisted: ReturnType<typeof loadPersistedConfig>,
+): MutableDaemonConfig["claudeImageDowngrade"] {
+  return persisted.daemon?.claudeImageDowngrade ?? "off";
+}
+
+// Fork feature: daemon-level @ file-search gitignore overrides. Persisted shape
+// mirrors MutableFileSearchConfigSchema; absent node means schema defaults apply.
+function resolveFileSearch(
+  persisted: ReturnType<typeof loadPersistedConfig>,
+): MutableDaemonConfig["fileSearch"] {
+  const node = persisted.daemon?.fileSearch;
+  if (!node?.gitIgnoreOverrides) {
+    return undefined;
+  }
+  return { gitIgnoreOverrides: node.gitIgnoreOverrides };
+}
+
+function resolveIdleAutoRestart(persisted: ReturnType<typeof loadPersistedConfig>) {
+  const node = persisted.daemon?.idleAutoRestart;
+  return {
+    enabled: node?.enabled ?? DEFAULT_IDLE_AUTO_RESTART_CONFIG.enabled,
+    uptimeThresholdMinutes:
+      node?.uptimeThresholdMinutes ?? DEFAULT_IDLE_AUTO_RESTART_CONFIG.uptimeThresholdMinutes,
+    idleThresholdMinutes:
+      node?.idleThresholdMinutes ?? DEFAULT_IDLE_AUTO_RESTART_CONFIG.idleThresholdMinutes,
+  };
+}
+
 /**
  * Both profile lists stay `undefined` when absent rather than defaulting to an
  * empty array: for terminal profiles that is what selects the built-in
@@ -668,6 +699,10 @@ function resolveStaticLoadConfigSettings(
     appendSystemPrompt: resolveAppendSystemPrompt(persisted),
     defaultSystemPrompt: persisted.daemon?.defaultSystemPrompt === true,
     ...resolveProfileLists(persisted),
+    claudeImageDowngrade: resolveClaudeImageDowngrade(persisted),
+    idleAutoRestart: resolveIdleAutoRestart(persisted),
+    fileSearch: resolveFileSearch(persisted),
+    powershellPath: persisted.daemon?.powershellPath,
     hostnames: mergeHostnames([
       persisted.daemon?.hostnames,
       parseHostnamesEnv(env.PASEO_HOSTNAMES ?? env.PASEO_ALLOWED_HOSTS),
@@ -700,6 +735,10 @@ export type ResolvedDaemonSettings = Pick<
   | "enableTerminalAgentHooks"
   | "appendSystemPrompt"
   | "defaultSystemPrompt"
+  | "claudeImageDowngrade"
+  | "idleAutoRestart"
+  | "fileSearch"
+  | "powershellPath"
   | "terminalProfiles"
   | "agentProfiles"
   | "skillSelection"

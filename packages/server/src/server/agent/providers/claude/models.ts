@@ -5,6 +5,7 @@ import type { Logger } from "pino";
 import type { AgentModelDefinition } from "../../agent-sdk-types.js";
 import type { ClaudeDiscoveryResult, DiscoveredClaudeModel } from "./model-discovery.js";
 import {
+  CLAUDE_DEFAULT_THINKING_OPTION_ID,
   CLAUDE_MODEL_FAMILIES,
   CLAUDE_DISABLED_THINKING_OPTION_ID,
   CLAUDE_ULTRACODE_THINKING_OPTION_ID,
@@ -133,10 +134,40 @@ function resolveConfiguredClaudeModelWithCapabilities(
     return { model, capabilities };
   }
   const thinkingOptions = buildClaudeModelThinkingOptions(capabilities, independentUltracode);
+  if (!thinkingOptions) {
+    return { model, capabilities };
+  }
   return {
-    model: thinkingOptions ? { ...model, thinkingOptions } : model,
+    model: {
+      ...model,
+      thinkingOptions,
+      defaultThinkingOptionId: resolveConfiguredDefaultThinking(
+        model,
+        thinkingOptions,
+        manifestEntry,
+      ),
+    },
     capabilities,
   };
+}
+
+/**
+ * fork: a configured model opens on `high` unless its manifest entry names another level.
+ * Settings.json models that match a manifest entry may carry no named default, so `high` is the
+ * fallback there too.
+ */
+function resolveConfiguredDefaultThinking(
+  model: AgentModelDefinition,
+  thinkingOptions: NonNullable<AgentModelDefinition["thinkingOptions"]>,
+  manifestEntry: ReturnType<typeof findClaudeManifestEntry>,
+): AgentModelDefinition["defaultThinkingOptionId"] {
+  const named = manifestEntry?.defaultThinkingOptionId ?? model.defaultThinkingOptionId;
+  if (named !== undefined) {
+    return named;
+  }
+  return thinkingOptions.some((option) => option.id === CLAUDE_DEFAULT_THINKING_OPTION_ID)
+    ? CLAUDE_DEFAULT_THINKING_OPTION_ID
+    : undefined;
 }
 
 /**
@@ -450,6 +481,27 @@ export function resolveClaudeCatalogRuntimeModelId(
   }
   const matched = findCatalogModel(trimmed, catalogModels);
   return matched ? matched.id : normalizeClaudeRuntimeModelId(trimmed);
+}
+
+/**
+ * fork: a catalog holding only the models fetched over `/v1/models`, each resolved the way a
+ * configured model is so the thinking level picker shows. Empty stays empty: a gateway's list
+ * never falls back to the manifest, and no compat aliases are added beyond what it returned.
+ */
+export function resolveFetchedClaudeCatalog(
+  remoteModels: readonly AgentModelDefinition[],
+  claudeCodeVersion?: string,
+): ResolvedClaudeCatalog {
+  const catalog: ResolvedClaudeCatalog = { models: [], capabilitiesById: new Map() };
+  for (const model of remoteModels) {
+    const { model: resolved, capabilities } = resolveConfiguredClaudeModelWithCapabilities(
+      model,
+      supportsIndependentClaudeUltracode(claudeCodeVersion),
+    );
+    catalog.models.push(resolved);
+    catalog.capabilitiesById.set(resolved.id, capabilities);
+  }
+  return catalog;
 }
 
 export async function resolveClaudeFallbackCatalog(

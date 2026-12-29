@@ -16,6 +16,23 @@ In Paseo-managed worktrees, use the injected service environment rather than har
 - `PASEO_DEV_SEED_HOME` and worktree seeding disable `agents.resumeOnStartup`, but copied agents still reference original provider sessions and working directories. Prompting one reaches that real session.
 - `EXPO_PUBLIC_*` variables are inlined by Metro at bundle time. Change them in the shell starting Metro and re-bundle with `npx expo start -c`.
 
+### Orchestration skills
+
+Daemon startup installs the bundled skills from `skills/` into the provider homes of whoever runs
+it: `~/.claude/skills`, `~/.codex/skills`, and `~/.agents/skills`. Those are where the agents Paseo
+spawns read their own skills, so that is the only place the install is useful.
+
+Point `PASEO_SKILLS_HOME` elsewhere to keep them out of your home:
+
+```bash
+PASEO_SKILLS_HOME=$PWD/.dev/skills-home npm run dev
+```
+
+`skillsHome` on the daemon config wins over the variable, and the variable wins over `os.homedir()`.
+The test suite sets the variable once in `packages/server/src/test-utils/vitest-setup.ts`, so a test
+run cannot write into the developer's home even when the harness booting the daemon does not name
+`skillsHome`.
+
 ## Desktop dev caveats
 
 - `PASEO_PORT` alone does not redirect Electron (desktop main defaults to `http://localhost:8081`). Set `EXPO_DEV_URL` explicitly when targeting a non-default Expo port.

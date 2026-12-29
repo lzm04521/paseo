@@ -722,6 +722,7 @@ describe("AgentStorage", () => {
   test("round-trips lastCapabilities, lastAvailableModes, and lastCommands and parses legacy records", async () => {
     const legacyDir = path.join(storagePath, "tmp-legacy");
     await fs.mkdir(legacyDir, { recursive: true });
+
     await fs.writeFile(
       path.join(legacyDir, "legacy-agent.json"),
       JSON.stringify({
@@ -787,6 +788,38 @@ describe("AgentStorage", () => {
     const zero = await reloaded.get("zero-modes-unsupported-agent");
     expect(zero?.lastAvailableModes).toEqual([]);
     expect(zero?.lastCommands).toBeNull();
+  });
+
+  test("session stats survive archival and a reload", async () => {
+    await storage.applySnapshot(
+      createManagedAgent({
+        id: "agent-stats",
+        cwd: "/tmp/project",
+        stats: {
+          sessionInputTokens: 12_000,
+          sessionCachedInputTokens: 8_000,
+          requestCount: 3,
+          toolCalls: [{ tool: "Bash", count: 2, errors: 1 }],
+          subagents: [{ agentId: "sub-1", label: "Explore", running: true }],
+        },
+      }),
+    );
+
+    const record = await storage.get("agent-stats");
+    expect(record).not.toBeNull();
+    await storage.upsert({ ...record!, archivedAt: "2026-01-03T00:00:00.000Z" });
+
+    const reloaded = new AgentStorage(storagePath, logger);
+    const restored = await reloaded.get("agent-stats");
+
+    expect(restored?.archivedAt).toBe("2026-01-03T00:00:00.000Z");
+    expect(restored?.stats).toEqual({
+      sessionInputTokens: 12_000,
+      sessionCachedInputTokens: 8_000,
+      requestCount: 3,
+      toolCalls: [{ tool: "Bash", count: 2, errors: 1 }],
+      subagents: [{ agentId: "sub-1", label: "Explore", running: true }],
+    });
   });
 
   test("mergeStoredAgentSnapshot preserves session truth only for the same provider and never clobbers with unloaded state", async () => {

@@ -19,7 +19,6 @@ import {
   type RuntimeUpdateCheckResult,
   type RuntimeUpdateInfo,
 } from "./app-update-service.js";
-import { configureAppUpdateFeed } from "./app-update-feed.js";
 import { createAppUpdatePacing } from "./app-update-pacing.js";
 import { rolloutBucket } from "./app-update-rollout.js";
 import type { AppReleaseChannel, AppUpdateCheckIntent } from "./app-update-types.js";
@@ -292,7 +291,16 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
     // Electron's built-in handler would install an older download without checking
     // whether a newer release has superseded it.
     autoUpdater.autoInstallOnAppQuit = false;
-    configureAppUpdateFeed(autoUpdater, input.releaseChannel);
+    // Fork builds are versioned `<upstream>+patch-local.N`, a semver prerelease,
+    // so electron-builder publishes the update manifest as local.yml and every
+    // fork build counts as a prerelease. Pin the feed and the channel here:
+    // upstream's configureAppUpdateFeed targets getpaseo/paseo and picks a
+    // channel from the app-side release setting, which only selects upstream
+    // release channels.
+    autoUpdater.setFeedURL({ provider: "github", owner: "lzm04521", repo: "paseo" });
+    autoUpdater.allowPrerelease = true;
+    autoUpdater.channel = "local";
+    autoUpdater.allowDowngrade = false;
     autoUpdater.isUserWithinRollout = async (info) => {
       try {
         return await (this.configuration?.shouldAdmitUpdate(info as RuntimeUpdateInfo) ?? true);
