@@ -272,7 +272,7 @@ const createCwdEchoRunGitCommand = () =>
     signal: null,
   }));
 
-const createNoopFetchMock = () => vi.fn(async () => ({ changes: [], error: null }));
+const createNoopFetchMock = () => vi.fn(async () => ({ changes: [], failures: [] }));
 
 const createSuffixedCwds = (prefix: string, count: number) =>
   Array.from({ length: count }, (_, index) => `${prefix}-${index}`);
