@@ -588,6 +588,7 @@ function WorkspaceOnScreen({
       branchName: null,
       providers: undefined,
       openInSidePane: DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
+      explorerFileOpenMode: "preview",
     });
     return { workspace: ref, model: screenModel };
   }, [serverId, workspaceId]);

@@ -6,25 +6,37 @@ import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useIsFocused } from "expo-router/react-navigation";
-import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { useTranslation } from "react-i18next";
+import { Text, View, useWindowDimensions } from "react-native";
+import ReanimatedAnimated, { useAnimatedStyle } from "react-native-reanimated";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { createNameId } from "mnemonic-id";
 import { useQueryClient } from "@tanstack/react-query";
 import { useHostQuery } from "@/data/host-query";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import PanelRight from "lucide-react-native/icons/panel-right";
+import type { Theme } from "@/styles/theme";
 import { Composer } from "@/composer";
 import { ComposerDock } from "@/composer/dock";
 import { ScrollView } from "@/components/ui/scroll-view";
 import { useComposerEditingSession, useComposerFullscreen } from "@/composer/editing-session";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
+import { FileExplorerPane } from "@/components/file-explorer-pane";
+import { FilePane } from "@/file-pane/pane";
+import { workspaceRef, type WorkspaceRef } from "@/workspace/ref";
 import {
   resolveComposerAttachmentSubmitFormat,
   splitComposerAttachmentsForSubmit,
 } from "@/composer/attachments/submit";
 import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
 import { MenuHeader } from "@/components/headers/menu-header";
+import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
+import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
+import { ToolbarButton, paneContentToolbarIconSize } from "@/components/ui/pane-content-toolbar";
+import { ScreenHeader } from "@/components/headers/screen-header";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { isWeb } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
 import { useAgentInputDraft } from "@/composer/draft/input-draft";
 import { useForgeSearchQuery } from "@/git/use-forge-search-query";
@@ -64,6 +76,8 @@ import {
   useSessionStore,
   type WorkspaceDescriptor,
 } from "@/stores/session-store";
+import { ResizeHandle, type ResizeDrag, useEdgeResize } from "@/components/resize-handle";
+import { usePanelStore, MIN_FILE_NAV_WIDTH, MAX_FILE_NAV_WIDTH } from "@/stores/panel-store";
 import { useWorkspace } from "@/stores/session-store-hooks";
 import {
   buildNewWorkspaceDraftKey,
@@ -80,6 +94,7 @@ import { useActionHandler, useActionScope } from "@/actions";
 import { useFormPreferences } from "@/hooks/use-form-preferences";
 import type { CreateAgentInitialValues } from "@/hooks/use-agent-form-state";
 import { toErrorMessage } from "@/utils/error-messages";
+import type { ShortcutKey } from "@/utils/format-shortcut";
 import {
   getHostProjectId,
   getWorktreeSupportForHostProject,
@@ -167,6 +182,14 @@ import {
 } from "./new-workspace/in-flight-submissions";
 import { useNewWorkspaceScreenPresence } from "./new-workspace/screen-presence";
 
+const ThemedPanelRight = withUnistyles(PanelRight);
+const ThemedChevronLeft = withUnistyles(ChevronLeft);
+const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
+const foregroundExtraMutedColorMapping = (theme: Theme) => ({
+  color: theme.colors.foregroundExtraMuted,
+});
+
 function useIsNewWorkspaceDraftHandoffActive(input: {
   draftId: string | undefined;
   selectedServerId: string;
@@ -218,6 +241,198 @@ function noopClearDraft() {}
 const getTerminalDraftRevision = () => 0;
 
 const PROJECT_PICK_ACTIONS = ["paseo.workspace.project.pick", "paseo.workspace.new"] as const;
+const PROJECT_ICON_FALLBACK_FONT_SIZE = 10;
+
+// Mirrors the workspace side-panel toggle (Ctrl/Cmd+E), shown in the button tooltip.
+const FILE_NAV_TOGGLE_KEYS: ShortcutKey[] = ["mod", "E"];
+// Leaves at least this much room for the centered form when clamping the nav
+// column's drag width on narrow windows.
+const FILE_NAV_FORM_RESERVE_WIDTH = 520;
+
+// Worklet: clamps the nav column's drag width, keeping the centered form usable.
+function resolveFileNavWidth(requestedWidth: number, viewportWidth: number): number {
+  "worklet";
+  return Math.max(
+    MIN_FILE_NAV_WIDTH,
+    Math.min(MAX_FILE_NAV_WIDTH, requestedWidth, viewportWidth - FILE_NAV_FORM_RESERVE_WIDTH),
+  );
+}
+
+// Desktop-only navigation column state: open flag, drag-to-resize gesture, and
+// the file preview stack. Extracted so its callbacks don't count against the
+// screen component's complexity budget.
+function useNewWorkspaceFileNav(input: {
+  isCompact: boolean;
+  hasSourceDirectory: boolean;
+  sourceDirectory: string | null;
+}) {
+  const fileNavOpen = usePanelStore((state) => state.newWorkspaceFileNavOpen);
+  const toggleFileNav = usePanelStore((state) => state.toggleNewWorkspaceFileNav);
+  const fileNavWidth = usePanelStore((state) => state.newWorkspaceFileNavWidth);
+  const setNewWorkspaceFileNavWidth = usePanelStore((state) => state.setNewWorkspaceFileNavWidth);
+  const showNavPanel = !input.isCompact && input.hasSourceDirectory && fileNavOpen;
+  const workspaceRoot = input.sourceDirectory ?? "";
+  const { width: viewportWidth } = useWindowDimensions();
+  const visibleFileNavWidth = resolveFileNavWidth(fileNavWidth, viewportWidth);
+
+  // Clicking a file previews it inside the column (push/pop over the tree, tree
+  // expansion state survives). Any project switch resets to the tree.
+  const [navPreviewPath, setNavPreviewPath] = useState<string | null>(null);
+  useEffect(() => {
+    setNavPreviewPath(null);
+  }, [input.sourceDirectory]);
+  const closeNavPreview = useCallback(() => setNavPreviewPath(null), []);
+
+  const clampFileNavWidth = useCallback(
+    (requestedWidth: number) => {
+      "worklet";
+      return resolveFileNavWidth(requestedWidth, viewportWidth);
+    },
+    [viewportWidth],
+  );
+  // The handle sits on the column's LEFT edge, so dragging left widens it (same as the
+  // workspace Explorer sidebar). Width persists to panel-store on release.
+  const fileNavResize = useEdgeResize({
+    edge: "left",
+    width: visibleFileNavWidth,
+    enabled: showNavPanel,
+    clampWidth: clampFileNavWidth,
+    onResize: setNewWorkspaceFileNavWidth,
+  });
+  // Idle, the column draws the settled width: the drag's live width only applies while a drag
+  // owns it, and a cancelled drag snaps back here.
+  useEffect(() => {
+    if (!fileNavResize.dragging) {
+      fileNavResize.dragWidth.value = visibleFileNavWidth;
+    }
+  }, [fileNavResize.dragging, fileNavResize.dragWidth, visibleFileNavWidth]);
+
+  const fileNavPanelStyle = useAnimatedStyle(() => ({
+    width: fileNavResize.dragWidth.value,
+  }));
+  const contentNavPadStyle = useAnimatedStyle(
+    () => ({
+      paddingRight: showNavPanel ? fileNavResize.dragWidth.value : 0,
+    }),
+    [showNavPanel],
+  );
+
+  return {
+    showNavPanel,
+    workspaceRoot,
+    toggleFileNav,
+    navPreviewPath,
+    setNavPreviewPath,
+    closeNavPreview,
+    fileNavResizeDrag: fileNavResize.drag,
+    fileNavResizePressed: fileNavResize.pressed,
+    fileNavPanelStyle,
+    contentNavPadStyle,
+  };
+}
+
+// The navigation column itself. Rendered only while `showNavPanel` holds; lives
+// outside the screen component so its preview/tree branching stays off the
+// screen's complexity budget.
+// fork: /new 页面还没有工作区，Explorer 的客户端状态（展开路径、目录列表等）按 `server:workspace`
+// 键存放：用「保留前缀 + 所选目录」造一个伪 ref——不会与真实工作区 id 冲突，切换项目目录时像
+// 换工作区一样整棵树重新初始化；它只用于客户端键，不会发给服务端。
+function newWorkspaceFileNavWorkspace(serverId: string, workspaceRoot: string): WorkspaceRef {
+  return workspaceRef(serverId, `__new-workspace-file-nav__:${workspaceRoot.trim()}`);
+}
+
+function NewWorkspaceFileNavPanel(input: {
+  serverId: string;
+  workspaceRoot: string;
+  navPreviewPath: string | null;
+  panelStyle: React.ComponentProps<typeof ReanimatedAnimated.View>["style"];
+  resizeDrag: ResizeDrag;
+  resizePressed: boolean;
+  onClosePreview: () => void;
+  onOpenFile: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  const {
+    serverId,
+    workspaceRoot,
+    navPreviewPath,
+    panelStyle,
+    resizeDrag,
+    resizePressed,
+    onClosePreview,
+    onOpenFile,
+  } = input;
+  const compact = useIsCompactFormFactor();
+  const fileNavWorkspace = useMemo(
+    () => newWorkspaceFileNavWorkspace(serverId, workspaceRoot),
+    [serverId, workspaceRoot],
+  );
+  const previewTitle = useMemo(
+    () => navPreviewPath?.split("/").findLast(Boolean) ?? navPreviewPath,
+    [navPreviewPath],
+  );
+  const previewLocation = useMemo(
+    () => (navPreviewPath === null ? null : { path: navPreviewPath }),
+    [navPreviewPath],
+  );
+  return (
+    <ReanimatedAnimated.View style={[styles.fileNavPanel, panelStyle]}>
+      {navPreviewPath ? (
+        <>
+          <View style={styles.fileNavPreviewHeader}>
+            <ToolbarButton
+              label={t("common.actions.back")}
+              onPress={onClosePreview}
+              compact={compact}
+              testID="new-workspace-file-nav-back"
+            >
+              <ThemedChevronLeft
+                size={paneContentToolbarIconSize(compact)}
+                uniProps={foregroundMutedColorMapping}
+              />
+            </ToolbarButton>
+            <Text style={styles.fileNavPreviewTitle} numberOfLines={1}>
+              {previewTitle}
+            </Text>
+          </View>
+          {previewLocation ? (
+            <FilePane
+              serverId={serverId}
+              workspaceRoot={workspaceRoot}
+              location={previewLocation}
+              navigationRevision={0}
+              readOnly
+            />
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Text style={styles.fileNavHeader}>{t("panels.fileNav.label")}</Text>
+          <FileExplorerPane
+            workspace={fileNavWorkspace}
+            workspaceRoot={workspaceRoot}
+            onOpenFile={onOpenFile}
+          />
+        </>
+      )}
+      <ResizeHandle
+        placement="left-edge"
+        drag={resizeDrag}
+        pressed={resizePressed}
+        testID="new-workspace-file-nav-resize-handle"
+      />
+    </ReanimatedAnimated.View>
+  );
+}
+
+function FileNavToggleIcon({ hovered }: { hovered: boolean }) {
+  return (
+    <ThemedPanelRight
+      size={16}
+      uniProps={hovered ? foregroundColorMapping : foregroundExtraMutedColorMapping}
+    />
+  );
+}
 
 interface WorkspaceIsolationState {
   isolation: "local" | "worktree";
@@ -1105,6 +1320,26 @@ export function NewWorkspaceScreen({
     cwd: selectedSourceDirectory ?? "",
   });
 
+  // Desktop-only navigation column for the directory being configured. Without
+  // a workspaceId the pane keys its explorer state by `root:<dir>`, so switching
+  // projects re-keys the tree and it re-initializes on its own.
+  const {
+    showNavPanel,
+    workspaceRoot: fileNavWorkspaceRoot,
+    toggleFileNav: toggleNewWorkspaceFileNav,
+    navPreviewPath,
+    setNavPreviewPath,
+    closeNavPreview,
+    fileNavResizeDrag,
+    fileNavResizePressed,
+    fileNavPanelStyle,
+    contentNavPadStyle,
+  } = useNewWorkspaceFileNav({
+    isCompact,
+    hasSourceDirectory: selectedSourceDirectory !== null,
+    sourceDirectory: selectedSourceDirectory,
+  });
+
   const {
     effectiveIsolation,
     setIsolation,
@@ -1267,6 +1502,17 @@ export function NewWorkspaceScreen({
     scope: actionScope,
     enabled: isStillOnCreateScreen,
   });
+
+  // Same binding as the workspace side panel (Ctrl/Cmd+E). While /new is up its
+  // scope is the innermost active one, so this handler runs ahead of the
+  // workspace screen's registration and toggles the file navigation column.
+  useActionHandler(
+    "paseo.sidebar.toggle.right",
+    () => {
+      toggleNewWorkspaceFileNav();
+    },
+    { scope: actionScope, enabled: !isCompact },
+  );
 
   const openIsolationPicker = useCallback(() => {
     setIsolationPickerOpen(true);
@@ -1660,6 +1906,7 @@ export function NewWorkspaceScreen({
     },
   });
 
+  const screenHeaderLeft = useMemo(() => <SidebarMenuToggle />, []);
   const importSession = useImportSession({ serverId: selectedServerId, newWorkspace: true });
 
   const isComposerFullscreen = composerEditing.isFullscreen(isTerminalLaunch);
@@ -1732,17 +1979,74 @@ export function NewWorkspaceScreen({
       error={composerError}
     />
   );
+
+  const sidePanelToggleLabel = t("workspace.tabs.sidePanel.toggle");
+  const sidePanelAccessibilityState = useMemo(() => ({ expanded: showNavPanel }), [showNavPanel]);
+  const fileNavPanelElement = useMemo(
+    () =>
+      showNavPanel ? (
+        <NewWorkspaceFileNavPanel
+          serverId={selectedServerId}
+          workspaceRoot={fileNavWorkspaceRoot}
+          navPreviewPath={navPreviewPath}
+          panelStyle={fileNavPanelStyle}
+          resizeDrag={fileNavResizeDrag}
+          resizePressed={fileNavResizePressed}
+          onClosePreview={closeNavPreview}
+          onOpenFile={setNavPreviewPath}
+        />
+      ) : null,
+    [
+      showNavPanel,
+      selectedServerId,
+      fileNavWorkspaceRoot,
+      navPreviewPath,
+      fileNavPanelStyle,
+      fileNavResizeDrag,
+      fileNavResizePressed,
+      closeNavPreview,
+      setNavPreviewPath,
+    ],
+  );
+  const screenHeaderRight = useMemo(() => {
+    if (isCompact) {
+      return null;
+    }
+    return (
+      <HeaderToggleButton
+        testID="new-workspace-file-nav-toggle"
+        onPress={toggleNewWorkspaceFileNav}
+        tooltipLabel={sidePanelToggleLabel}
+        tooltipKeys={FILE_NAV_TOGGLE_KEYS}
+        tooltipSide="left"
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={sidePanelToggleLabel}
+        accessibilityState={sidePanelAccessibilityState}
+      >
+        {({ hovered }) => <FileNavToggleIcon hovered={hovered} />}
+      </HeaderToggleButton>
+    );
+  }, [isCompact, sidePanelAccessibilityState, sidePanelToggleLabel, toggleNewWorkspaceFileNav]);
+
   return (
     <FileDropZone style={styles.container}>
-      <NewWorkspaceLayout
-        isCompact={isCompact}
-        fullscreen={isComposerFullscreen}
-        title={t("newWorkspace.title")}
-        formStack={formStack}
-        onImportSession={importSession.open}
-      >
-        {composer}
-      </NewWorkspaceLayout>
+      {isComposerFullscreen ? null : (
+        <ScreenHeader left={screenHeaderLeft} right={screenHeaderRight} borderless />
+      )}
+      <ReanimatedAnimated.View style={[styles.content, contentNavPadStyle]}>
+        <TitlebarDragRegion />
+        <NewWorkspaceLayout
+          isCompact={isCompact}
+          fullscreen={isComposerFullscreen}
+          title={t("newWorkspace.title")}
+          formStack={formStack}
+          onImportSession={importSession.open}
+        >
+          {composer}
+        </NewWorkspaceLayout>
+        {fileNavPanelElement}
+      </ReanimatedAnimated.View>
       {importSession.sheet}
     </FileDropZone>
   );
@@ -1872,23 +2176,22 @@ function NewWorkspaceLayout({
   );
   return (
     <>
-      {fullscreen ? null : (
+      {/* Compact keeps upstream's mobile MenuHeader; the desktop fork renders its own
+          ScreenHeader (with the file-nav column toggle) outside this layout. */}
+      {fullscreen || !isCompact ? null : (
         <MenuHeader
           borderless
           testID="new-workspace-header"
           rightContent={isCompact ? importSessionButton : undefined}
         />
       )}
-      <View style={styles.content}>
-        <TitlebarDragRegion />
-        <ComposerDock centered={!isCompact} fullscreen={fullscreen}>
-          {setupFields}
-          <>
-            {children}
-            {isCompact || fullscreen ? null : importSessionButton}
-          </>
-        </ComposerDock>
-      </View>
+      <ComposerDock centered={!isCompact} fullscreen={fullscreen}>
+        {setupFields}
+        <>
+          {children}
+          {isCompact || fullscreen ? null : importSessionButton}
+        </>
+      </ComposerDock>
     </>
   );
 }
@@ -1907,6 +2210,86 @@ const styles = StyleSheet.create((theme) => ({
     flexGrow: 0,
     flexShrink: 1,
     minHeight: 0,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: theme.spacing[4],
+    gap: theme.spacing[1],
+  },
+  badgeText: {
+    minWidth: 0,
+    fontSize: theme.fontSize.base,
+    color: theme.colors.foregroundMuted,
+    flexShrink: 1,
+  },
+  tooltipText: {
+    fontSize: theme.fontSize.base,
+    color: theme.colors.popoverForeground,
+  },
+  refDivergenceLabel: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+    fontVariant: ["tabular-nums"],
+  },
+  chevronContainer: {
+    flexShrink: 0,
+    transform: [{ translateY: 1 }],
+  },
+  badgeIconBox: {
+    width: theme.iconSize.md,
+    height: theme.iconSize.md,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  projectIconFallbackText: {
+    // Single uppercase initial inside an iconSize.md (16px) square — below the
+    // smallest font-size token, so it stays a literal sized to the box.
+    fontSize: PROJECT_ICON_FALLBACK_FONT_SIZE,
+    fontWeight: "600",
+  },
+  rowIconBox: {
+    width: theme.iconSize.md,
+    height: theme.iconSize.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // Absolute-positioned nav column; its width (and the content's matching
+  // paddingRight) come from the animated resize style, not a static value.
+  fileNavPanel: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    borderLeftWidth: 1,
+    borderLeftColor: theme.colors.border,
+    // The titlebar drag overlay covers the whole content area; the nav column
+    // must opt out so file previews scroll and their text stays selectable.
+    ...(isWeb ? { WebkitAppRegion: "no-drag" } : null),
+    userSelect: "text",
+  },
+  fileNavHeader: {
+    paddingVertical: theme.spacing[2],
+    paddingHorizontal: theme.spacing[3],
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.foregroundMuted,
+  },
+  fileNavPreviewHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    paddingVertical: theme.spacing[1],
+    paddingLeft: theme.spacing[1],
+    paddingRight: theme.spacing[3],
+    minHeight: 32,
+  },
+  fileNavPreviewTitle: {
+    flex: 1,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.foreground,
   },
   composerTitleContainer: {
     marginBottom: theme.spacing[8],

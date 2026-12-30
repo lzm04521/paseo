@@ -65,6 +65,7 @@ function makeDaemonConfig(overrides: Partial<MutableDaemonConfig> = {}): Mutable
     autoArchiveAfterMerge: false,
     enableTerminalAgentHooks: false,
     appendSystemPrompt: "",
+    claudeImageDowngrade: "off",
     ...overrides,
   };
 }

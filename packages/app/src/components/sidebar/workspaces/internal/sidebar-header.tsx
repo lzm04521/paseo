@@ -58,6 +58,7 @@ import { buildNewWorkspaceRoute, buildProjectSettingsRoute } from "@/utils/host-
 import { resolveProjectCreateHost } from "@/utils/sidebar-project-row-model";
 import { getStatusDotColor } from "@/utils/status-dot-color";
 import { OpenInFileManagerMenuItem } from "@/workspace/open-in-file-manager/menu-item";
+import { OpenInVSCodeMenuItem } from "@/workspace/open-in-editor/menu-item";
 import { useSidebarModelStores } from "./model-provider";
 import { resolveNoProjectCreateServerId } from "./projection";
 import { useSidebarDragPressGuard } from "./sidebar-drag-sequence";
@@ -661,6 +662,11 @@ function ProjectMenuItems({
         surface="context"
         path={projectPath}
         testID={`sidebar-project-menu-open-folder-${projectViewKey}`}
+      />
+      <OpenInVSCodeMenuItem
+        surface="context"
+        path={projectPath}
+        testID={`sidebar-project-menu-open-vscode-${projectViewKey}`}
       />
       <ContextMenuItem
         testID={`sidebar-project-menu-remove-${projectViewKey}`}

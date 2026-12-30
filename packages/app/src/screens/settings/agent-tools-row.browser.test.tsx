@@ -169,6 +169,7 @@ describe("AgentToolsRow collapsible behavior", () => {
       autoArchiveAfterMerge: false,
       enableTerminalAgentHooks: false,
       appendSystemPrompt: "",
+      claudeImageDowngrade: "off",
     };
     const connection = createHostConnection();
     const client = createConnectedHostClient({

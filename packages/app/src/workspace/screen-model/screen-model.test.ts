@@ -823,6 +823,7 @@ function createBoundModel(
     branchName: "feature/x",
     providers: undefined,
     openInSidePane: { ...DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES, chatFiles: true },
+    explorerFileOpenMode: "preview",
     ...liveOverrides,
   };
   const unbind = model.bindScreen(live);
@@ -1174,6 +1175,7 @@ describe("WorkspaceScreenModel copy commands", () => {
       branchName: null,
       providers: undefined,
       openInSidePane: DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
+      explorerFileOpenMode: "preview",
     });
     await model.commands.copy.branchName();
     unbind();

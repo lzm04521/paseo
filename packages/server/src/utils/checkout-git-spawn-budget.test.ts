@@ -37,6 +37,15 @@ import {
 } from "./run-git-command.js";
 import { createWorktree, isPaseoOwnedWorktreeCwd } from "./worktree.js";
 import { writePaseoWorktreeMetadata } from "./worktree-metadata.js";
+import type { WorkspaceGitObservationSchedulePolicy } from "../server/workspace-git-service.js";
+
+// fork: 本套件按「注册即建立观察并刷新」编写；fork 的启动错峰（F1）默认有 30s 宽限，
+// 这里注入零宽限策略恢复即时行为（与 workspace-git-service.test.ts 的同名常量一致）。
+const IMMEDIATE_OBSERVATION_SCHEDULE_POLICY: WorkspaceGitObservationSchedulePolicy = {
+  bootGraceMs: 0,
+  staggerMs: 0,
+  jitterMs: 0,
+};
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
@@ -345,6 +354,7 @@ describe("Checkout Git spawn budgets", () => {
   it("routes cold resolveRepoRoot/getProjectSlug/resolveRepoRemoteUrl to getCheckoutIdentity (<= 3 spawns cold, 0 warm)", async () => {
     const { repoDir, remoteDir } = await initTrackedRepo();
     const service = new WorkspaceGitServiceImpl({
+      observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
       logger: pino({ enabled: false }),
       paseoHome,
     });
@@ -387,6 +397,7 @@ describe("Checkout Git spawn budgets", () => {
 
     const observer = createFileObserver();
     const service = new WorkspaceGitServiceImpl({
+      observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
       logger: pino({ enabled: false }),
       paseoHome,
       fileObserver: observer,
@@ -576,6 +587,7 @@ describe("Checkout Git spawn budgets", () => {
       runner: fakeGh.runner,
     });
     const service = new WorkspaceGitServiceImpl({
+      observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
       paseoHome,
       logger: pino({ level: "silent" }),
       deps: {
@@ -704,6 +716,7 @@ describe("Checkout Git spawn budgets", () => {
     git(repoDir, "commit", "-m", "add gitignore");
 
     const service = new WorkspaceGitServiceImpl({
+      observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
       paseoHome,
       logger: pino({ level: "silent" }),
     });
@@ -744,6 +757,7 @@ describe("Checkout Git spawn budgets", () => {
       Array.from({ length: 6 }, async () => (await initTrackedRepo()).repoDir),
     );
     const service = new WorkspaceGitServiceImpl({
+      observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
       paseoHome,
       logger: pino({ level: "silent" }),
     });
@@ -820,6 +834,7 @@ describe("Checkout Git spawn budgets", () => {
 
     // End-to-end WorkspaceGitService: getCheckout warms topology, so subsequent getSnapshot runs 0 rev-parse spawns.
     const service = new WorkspaceGitServiceImpl({
+      observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
       paseoHome,
       logger: pino({ level: "silent" }),
     });
@@ -864,6 +879,7 @@ describe("Checkout Git spawn budgets", () => {
     unlinkSync(join(legacyGitDir, "paseo", "worktree.json"));
 
     const service = new WorkspaceGitServiceImpl({
+      observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
       paseoHome,
       logger: pino({ level: "silent" }),
     });
@@ -929,6 +945,7 @@ describe("Checkout Git spawn budgets", () => {
     unlinkSync(join(legacyRecGitDir, "paseo", "worktree.json"));
 
     const service = new WorkspaceGitServiceImpl({
+      observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
       paseoHome,
       logger: pino({ level: "silent" }),
     });
@@ -1181,6 +1198,7 @@ describe("Checkout Git spawn budgets", () => {
       let scheduledFetchCallback: (() => void) | null = null;
       const observer = createFileObserver();
       const service = new WorkspaceGitServiceImpl({
+        observationSchedulePolicy: IMMEDIATE_OBSERVATION_SCHEDULE_POLICY,
         paseoHome,
         logger: pino({ level: "silent" }),
         fileObserver: observer,

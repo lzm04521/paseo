@@ -172,6 +172,17 @@ export function createWorkspaceCommands(
       if (!screen) {
         return;
       }
+      // fork: "tab" mode skips preview-tab reuse — an open file is revealed, a new
+      // file gets its own tab instead of replacing the pane's preview.
+      if (screen.explorerFileOpenMode === "tab" && target.kind === "file") {
+        host.openTarget.preferred({
+          workspaceKey,
+          target,
+          source,
+          preferences: screen.openInSidePane,
+        });
+        return;
+      }
       host.openTarget.preview({
         workspaceKey,
         target,

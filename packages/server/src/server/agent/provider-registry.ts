@@ -1,6 +1,7 @@
 import type { Logger } from "pino";
 import { normalizeAgentModelCatalog, type ProviderOptions } from "@getpaseo/protocol/agent-types";
 import type { ProviderInstanceHooks } from "@getpaseo/plugin/server/provider";
+import type { MutableDaemonConfig } from "@getpaseo/protocol/messages";
 
 import type {
   AgentClient,
@@ -44,7 +45,7 @@ import type {
   ProviderProfileModel,
   ProviderRuntimeSettings,
 } from "./provider-launch-config.js";
-import { ClaudeAgentClient } from "./providers/claude/agent.js";
+import { ClaudeAgentClient, type ClaudeAgentClientOptions } from "./providers/claude/agent.js";
 import { CodexAppServerAgentClient } from "./providers/codex-app-server-agent.js";
 import { CopilotACPAgentClient } from "./providers/copilot-acp-agent.js";
 import { CursorACPAgentClient } from "./providers/cursor-acp-agent.js";
@@ -183,11 +184,12 @@ export interface BuildProviderRegistryOptions {
   builtinInstanceHooks?: Record<string, ProviderInstanceHooks>;
   /** Where instance directories and secrets live. Without it, instances are not configurable. */
   instanceStorage?: ProviderInstanceStorage;
+  getDaemonConfig?: () => MutableDaemonConfig;
 }
 
 interface ProviderClientFactoryOptions extends Pick<
   BuildProviderRegistryOptions,
-  "workspaceGitService" | "managedProcesses" | "ompRuntime"
+  "workspaceGitService" | "managedProcesses" | "ompRuntime" | "getDaemonConfig"
 > {
   openCodeBridge?: OpenCodeBridge;
   providerInstance?: ProviderInstanceIdentity;
@@ -241,11 +243,29 @@ const CUSTOM_ACP_PROVIDER_CONTRACT: ProviderContract = {
   supportsLaunchWrap: true,
 };
 
+/**
+ * fork: the Claude client learns which provider it serves (a derived one only), so it can pull the
+ * model list over `/v1/models` when that provider asked for it.
+ */
+function toClaudeCustomProvider(
+  providerInstance: ProviderInstanceIdentity | undefined,
+): ClaudeAgentClientOptions["customProvider"] {
+  if (!providerInstance?.extends) return undefined;
+  return {
+    id: providerInstance.id,
+    label: providerInstance.label,
+    extends: providerInstance.extends,
+    ...(providerInstance.fetchModels === true ? { fetchModels: true } : {}),
+  };
+}
+
 const PROVIDER_CLIENT_FACTORIES: Record<string, ProviderClientFactory> = {
-  claude: (logger, runtimeSettings) =>
+  claude: (logger, runtimeSettings, options) =>
     new ClaudeAgentClient({
       logger,
       runtimeSettings,
+      customProvider: toClaudeCustomProvider(options?.providerInstance),
+      getDaemonConfig: options?.getDaemonConfig,
     }),
   codex: (logger, runtimeSettings, options) =>
     new CodexAppServerAgentClient(logger, runtimeSettings, {
@@ -294,6 +314,13 @@ function getCursorACPCommand(
   }
 
   return ["cursor-agent", "acp"];
+}
+
+/** fork: 只有显式开启 fetchModels 的派生实例才带上该标记（Claude 工厂据此拉取远端模型列表）。 */
+function toFetchModelsIdentity(
+  override: ProviderOverride,
+): Pick<ProviderInstanceIdentity, "fetchModels"> {
+  return override.fetchModels === true ? { fetchModels: true } : {};
 }
 
 function toRuntimeSettings(override?: ProviderOverride): ProviderRuntimeSettings | undefined {
@@ -960,6 +987,7 @@ function registerBuiltinProviders(
     | "openCodeBridge"
     | "isDev"
     | "builtinInstanceHooks"
+    | "getDaemonConfig"
   >,
 ): Map<string, RegisteredProviderDefinition> {
   const registered = new Map<string, RegisteredProviderDefinition>();
@@ -986,6 +1014,7 @@ function registerBuiltinProviders(
           ompRuntime: options.ompRuntime,
           openCodeBridge: options.openCodeBridge,
           providerInstance,
+          getDaemonConfig: options.getDaemonConfig,
         }),
     });
   }
@@ -1218,6 +1247,7 @@ function addDerivedProviders(
       id: providerId,
       label: override.label,
       extends: baseProviderId,
+      ...toFetchModelsIdentity(override),
     };
 
     resolvedProviders.set(providerId, {
@@ -1298,6 +1328,7 @@ export function buildProviderRegistry(
     openCodeBridge: options?.openCodeBridge,
     isDev: options?.isDev === true,
     builtinInstanceHooks: options?.builtinInstanceHooks,
+    getDaemonConfig: options?.getDaemonConfig,
   });
 
   registerPluginProviders({

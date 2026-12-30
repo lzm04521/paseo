@@ -8,6 +8,7 @@ import { getHostRuntimeStore, useHostRuntimeClient } from "@/runtime/host-runtim
 import { useAddProjectFlowStore } from "@/stores/add-project-flow-store";
 import { usePanelStore } from "@/stores/panel-store";
 import { useSessionStore } from "@/stores/session-store";
+import { i18n } from "@/i18n/i18next";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
 import {
   failAddProjectSubmission,
@@ -104,11 +105,14 @@ export function useAddProjectActions(input: {
           const result = await openProject(path);
           if (result.ok) return { ok: true, project: result.project };
           if (getOpenProjectFailureReason(result) === "directory_not_found") {
-            return { ok: false, error: "Folder not found" };
+            return { ok: false, error: i18n.t("addProjectFlow.ui.errors.folderNotFound") };
           }
-          return { ok: false, error: result.error ?? "Unable to add project" };
+          return {
+            ok: false,
+            error: result.error ?? i18n.t("addProjectFlow.ui.errors.addProject"),
+          };
         },
-        "Unable to add project",
+        i18n.t("addProjectFlow.ui.errors.addProject"),
       );
     },
     [hostId, openProject, run],
@@ -122,7 +126,7 @@ export function useAddProjectActions(input: {
         const path = await pickDirectory();
         if (path) openFolder(path);
       } catch {
-        setState((state) => rejectSubmission(state, "Unable to browse for a folder"));
+        setState((state) => rejectSubmission(state, i18n.t("addProjectFlow.ui.errors.browse")));
       }
     })();
   }, [hostId, openFolder, setState]);
@@ -138,11 +142,12 @@ export function useAddProjectActions(input: {
             location,
             repository.cloneProtocol,
           );
-          if (!result.ok) return { ok: false, error: result.error ?? "Unable to clone project" };
+          if (!result.ok)
+            return { ok: false, error: result.error ?? i18n.t("addProjectFlow.ui.errors.clone") };
           rememberLocation(hostId, location);
           return { ok: true, project: result.project };
         },
-        "Unable to clone project",
+        i18n.t("addProjectFlow.ui.errors.clone"),
       );
     },
     [cloneGithubProject, hostId, rememberLocation, run],
@@ -154,13 +159,16 @@ export function useAddProjectActions(input: {
       void run(
         hostId,
         async () => {
-          if (!client) return { ok: false, error: "Unable to create folder" };
+          if (!client) return { ok: false, error: i18n.t("addProjectFlow.ui.errors.createFolder") };
           const payload = await client.createProjectDirectory({
             parentPath: location,
             name: name.trim(),
           });
           if (payload.error || !payload.project) {
-            return { ok: false, error: payload.error ?? "Unable to create folder" };
+            return {
+              ok: false,
+              error: payload.error ?? i18n.t("addProjectFlow.ui.errors.createFolder"),
+            };
           }
           registerProjectDescriptor({
             serverId: hostId,
@@ -172,7 +180,7 @@ export function useAddProjectActions(input: {
           rememberLocation(hostId, location);
           return { ok: true, project: payload.project };
         },
-        "Unable to create folder",
+        i18n.t("addProjectFlow.ui.errors.createFolder"),
       );
     },
     [client, hostId, rememberLocation, run, setHasHydratedWorkspaces],

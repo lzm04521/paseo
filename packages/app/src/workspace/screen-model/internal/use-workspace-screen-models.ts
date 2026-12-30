@@ -32,6 +32,11 @@ export function useWorkspaceScreenModels(
   const reportScriptFailure = useStableEvent((message: string) =>
     toast.show(message, { variant: "error" }),
   );
+  // Fork: the host port outlives renders (models are created once), so the refusal notice is
+  // read through a stable event to pick up the latest toast API and translation.
+  const notifyLastAgentTabProtected = useStableEvent(() =>
+    toast.show(t("workspace.tabs.toasts.cannotCloseLastAgent"), { variant: "warning" }),
+  );
   const [models] = useState(() =>
     createWorkspaceScreenModels((workspace) =>
       createWorkspaceHostPort({
@@ -43,6 +48,7 @@ export function useWorkspaceScreenModels(
             relinquishWorkspaceSwitch(workspace);
           }
         },
+        onLastAgentTabProtected: notifyLastAgentTabProtected,
       }),
     ),
   );

@@ -1,5 +1,5 @@
 import type { CreateTerminalResponse, TerminalProfile } from "@getpaseo/protocol/messages";
-import type { OpenInSidePanePreferences } from "@/hooks/use-settings";
+import type { ExplorerFileOpenMode, OpenInSidePanePreferences } from "@/hooks/use-settings";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { WorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { BulkCloseScope } from "@/workspace-tabs/close";
@@ -228,6 +228,8 @@ export interface WorkspaceScreenLive {
   branchName: string | null;
   providers: ProviderCommandProviders;
   openInSidePane: OpenInSidePanePreferences;
+  /** fork: whether an Explorer click reuses the preview tab or opens a tab of its own. */
+  explorerFileOpenMode: ExplorerFileOpenMode;
 }
 
 /** What a command group needs from the model that builds it. */

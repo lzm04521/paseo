@@ -44,6 +44,7 @@ import {
   resolveTerminalProfiles,
 } from "@getpaseo/protocol/terminal-profiles";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { POWERSHELL_PROFILE } from "@/terminal/built-in-shell-profiles";
 import type { Theme } from "@/styles/theme";
 import {
   hasUnhealthyScripts,
@@ -67,6 +68,7 @@ const MENU_COPY_ICON = <ThemedCopy size={16} uniProps={mutedColorMapping} />;
 const MENU_REOPEN_CLOSED_ICON = <ThemedRotateCcw size={16} uniProps={mutedColorMapping} />;
 const MENU_ARCHIVE_ICON = <ThemedArchive size={16} uniProps={mutedColorMapping} />;
 const MENU_SETTINGS_ICON = <ThemedSettings size={16} uniProps={mutedColorMapping} />;
+const MENU_NEW_TERMINAL_ICON = <TerminalProfileIcon iconKey={undefined} size={16} />;
 
 function WorkspaceHeaderMenuTriggerIcon() {
   return <Icon name="more" bareTone="extraMuted" />;
@@ -359,7 +361,7 @@ export interface WorkspaceHeaderMenuMobileProps extends WorkspaceHeaderWorkspace
   showCreateBrowserTab: boolean;
   canReopenClosedTab: boolean;
   onReopenClosedTab: () => void;
-  onCreateTerminal: (input: { profile: TerminalProfile; paneId?: string }) => void;
+  onCreateTerminal: (input: { profile?: TerminalProfile; paneId?: string }) => void;
   onCreateBrowser: (input?: { paneId?: string }) => void;
 }
 
@@ -462,6 +464,11 @@ export function WorkspaceHeaderMenuMobileContent({
     (profile: TerminalProfile) => onCreateTerminal({ profile, paneId }),
     [onCreateTerminal, paneId],
   );
+  // fork: 「打开 cmd」= 默认 shell 终端（不带 profile），与命令层签名一致
+  const handleCreateDefaultTerminal = useCallback(
+    () => onCreateTerminal({ paneId }),
+    [onCreateTerminal, paneId],
+  );
   const { t } = useTranslation();
   const router = useRouter();
   const { config } = useDaemonConfig(serverId);
@@ -503,6 +510,10 @@ export function WorkspaceHeaderMenuMobileContent({
     ),
     [canReopenClosedTab, onReopenClosedTab, reopenShortcut, t],
   );
+
+  const handleCreatePowerShell = useCallback(() => {
+    handleCreateTerminalWithProfile(POWERSHELL_PROFILE);
+  }, [handleCreateTerminalWithProfile]);
 
   return (
     <DropdownMenuContent
@@ -566,6 +577,20 @@ export function WorkspaceHeaderMenuMobileContent({
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{t("workspace.tabs.actions.terminalProfilesMenu")}</DropdownMenuLabel>
+      <DropdownMenuItem
+        testID="workspace-header-new-terminal"
+        leading={MENU_NEW_TERMINAL_ICON}
+        onSelect={handleCreateDefaultTerminal}
+      >
+        {t("workspace.tabs.actions.openCmd")}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        testID="workspace-header-new-powershell"
+        leading={MENU_NEW_TERMINAL_ICON}
+        onSelect={handleCreatePowerShell}
+      >
+        {t("workspace.tabs.actions.openPowerShell")}
+      </DropdownMenuItem>
       {profiles.map((profile) => (
         <HeaderMenuProfileItem
           key={profile.id}

@@ -738,6 +738,11 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
       force: true,
     });
 
+    // fork：settings.json 声明的模型也带默认思考档 high（与清单内模型一致），
+    // 上游这些模型没有默认档。
+    const fromSettings = {
+      defaultThinkingOptionId: "high",
+    };
     expect(models).toEqual([
       ...getClaudeModels(),
       {
@@ -746,6 +751,7 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         label: "us.anthropic.claude-opus-4-7[1m]",
         description: "From Claude settings.json model",
         thinkingOptions: xhighThinkingOptions,
+        ...fromSettings,
       },
       {
         provider: "claude",
@@ -753,6 +759,7 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         label: "openrouter/anthropic/claude-sonnet-4.5",
         description: "From Claude settings.json env.ANTHROPIC_MODEL",
         thinkingOptions: unlistedModelThinkingOptions,
+        ...fromSettings,
       },
       {
         provider: "claude",
@@ -760,6 +767,7 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         label: "ollama/qwen3-coder",
         description: "From Claude settings.json env.ANTHROPIC_SMALL_FAST_MODEL",
         thinkingOptions: unlistedModelThinkingOptions,
+        ...fromSettings,
       },
       {
         provider: "claude",
@@ -767,6 +775,7 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         label: "claude-fable-5-1[1M]",
         description: "From Claude settings.json env.ANTHROPIC_DEFAULT_FABLE_MODEL",
         thinkingOptions: xhighThinkingOptions,
+        ...fromSettings,
       },
       {
         provider: "claude",
@@ -774,6 +783,7 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         label: "bedrock-opus-from-env",
         description: "From Claude settings.json env.ANTHROPIC_DEFAULT_OPUS_MODEL",
         thinkingOptions: unlistedModelThinkingOptions,
+        ...fromSettings,
       },
       {
         provider: "claude",
@@ -781,6 +791,7 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         label: "glm-5.1",
         description: "From Claude settings.json env.ANTHROPIC_DEFAULT_SONNET_MODEL",
         thinkingOptions: unlistedModelThinkingOptions,
+        ...fromSettings,
       },
       {
         provider: "claude",
@@ -788,6 +799,7 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         label: "glm-5",
         description: "From Claude settings.json env.ANTHROPIC_DEFAULT_HAIKU_MODEL",
         thinkingOptions: unlistedModelThinkingOptions,
+        ...fromSettings,
       },
     ]);
     expect(models.filter((model) => model.id === "claude-fable-5-1[1M]")).toHaveLength(1);

@@ -686,6 +686,8 @@ interface AdaptiveModalSheetBaseProps {
   desktopAnchor?: DesktopAnchor;
   /** Scrolls the body to something in it the user has to see. */
   bodyRef?: Ref<SheetReveal>;
+  /** Override the max height cap of the desktop card (default 85%). */
+  desktopMaxHeight?: DimensionValue;
   presentation?: "push" | "replace";
   /** Full body viewport below the header, including space beyond the content. */
   bodyStyle?: StyleProp<ViewStyle>;
@@ -982,6 +984,7 @@ function AdaptiveModalSheetPresentation({
   testID,
   desktopMaxWidth,
   desktopAnchor,
+  desktopMaxHeight,
   desktopHeight,
   scrollable = true,
   bodyRef,
@@ -1056,8 +1059,9 @@ function AdaptiveModalSheetPresentation({
       styles.desktopCard,
       hasFixedDesktopHeight && { height: desktopHeight },
       desktopMaxWidth != null && { maxWidth: desktopMaxWidth },
+      desktopMaxHeight != null && { maxHeight: desktopMaxHeight },
     ],
-    [desktopMaxWidth, desktopHeight, hasFixedDesktopHeight],
+    [desktopMaxHeight, desktopMaxWidth, desktopHeight, hasFixedDesktopHeight],
   );
   const desktopOverlayStyle = useMemo(
     () => [styles.desktopOverlay, host === "portal" && { zIndex: modalLayer }],

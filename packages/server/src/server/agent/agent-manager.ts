@@ -85,6 +85,7 @@ import {
   type AgentMetric,
   type HistoryReply,
   type AgentUsage,
+  type AgentSessionStats,
   type AgentRuntimeInfo,
   type ConversationRewindResult,
   type ImportedTimelineEntry,
@@ -369,6 +370,7 @@ interface ResumeAgentOptions {
   internal?: boolean;
   approveProjectResources?: boolean;
   caller?: DaemonCaller;
+  stats?: AgentSessionStats;
 }
 
 interface PluginToolCall {
@@ -1059,6 +1061,7 @@ interface ManagedAgentBase {
   lastUsage?: AgentUsage;
   /** Provider-owned session metrics, replaced whole on every provider update. */
   sessionMetrics?: AgentMetric[];
+  stats?: AgentSessionStats;
   lastError?: string;
   lastSettledTurnId?: string | null;
   /**
@@ -1280,6 +1283,19 @@ function isStartingOrRunning(status: AgentLifecycleStatus): boolean {
   return STARTING_OR_RUNNING.has(status);
 }
 
+type AgentSnapshotFieldEvent = Extract<
+  AgentStreamEvent,
+  { type: "usage_updated" | "stats_updated" }
+>;
+
+/**
+ * fork: `stats_updated` (the stats pill) is one `case` more than `dispatchStreamEventByType`'s
+ * complexity budget allows, so it and its twin `usage_updated` take this early path instead.
+ */
+function isAgentSnapshotFieldEvent(event: AgentStreamEvent): event is AgentSnapshotFieldEvent {
+  return event.type === "usage_updated" || event.type === "stats_updated";
+}
+
 function abortMessage(reason: unknown, fallbackMessage: string): string {
   if (typeof reason === "string") return reason;
   if (reason instanceof Error) return reason.message;
@@ -1499,6 +1515,8 @@ function toResumeOptionsFromStored(storedRecord: StoredAgentRecord) {
     background: storedRecord.background,
     lastSettledTurnId: storedRecord.lastSettledTurnId ?? null,
     approveProjectResources: !storedRecord.archivedAt,
+    // fork: the snapshot is on disk, so an archived row can still show its totals.
+    stats: storedRecord.stats,
   };
 }
 
@@ -1507,14 +1525,14 @@ function reopenedRegistrationOptions(origin: {
   record: StoredAgentRecord;
   publishWhenReady?: boolean;
 }) {
-  const { createdAt, updatedAt, lastUserMessageAt, lastSettledTurnId } = toResumeOptionsFromStored(
-    origin.record,
-  );
+  const { createdAt, updatedAt, lastUserMessageAt, lastSettledTurnId, stats } =
+    toResumeOptionsFromStored(origin.record);
   return {
     createdAt,
     updatedAt,
     lastUserMessageAt,
     lastSettledTurnId,
+    stats,
     attention: extractAttention(origin.record),
     restoring: true,
     publishWhenReady: origin.publishWhenReady,
@@ -4060,6 +4078,7 @@ export class AgentManager {
     const settleRewind = ((await this.timeline.describe({ agentId }))?.rewind ?? null) !== null;
     const preservedLastUsage = existing.lastUsage;
     const preservedSessionMetrics = existing.sessionMetrics;
+    const preservedStats = existing.stats;
     const preservedLastError = existing.lastError;
     const preservedAttention = existing.attention;
     const handle = existing.persistence;
@@ -4139,6 +4158,7 @@ export class AgentManager {
         lastUserMessageAt: existing.lastUserMessageAt,
         lastUsage: preservedLastUsage,
         sessionMetrics: preservedSessionMetrics,
+        stats: preservedStats,
         lastError: preservedLastError,
         lastSettledTurnId: existing.lastSettledTurnId ?? null,
         attention: preservedAttention,
@@ -7894,6 +7914,7 @@ export class AgentManager {
       lastUsage?: AgentUsage;
       storedRuntimeInfo?: AgentRuntimeInfo;
       sessionMetrics?: AgentMetric[];
+      stats?: AgentSessionStats;
       lastError?: string;
       lastSettledTurnId?: string | null;
       attention?: AttentionState;
@@ -8239,6 +8260,7 @@ export class AgentManager {
           lastUsage?: AgentUsage;
           storedRuntimeInfo?: AgentRuntimeInfo;
           sessionMetrics?: AgentMetric[];
+          stats?: AgentSessionStats;
           lastError?: string;
           lastSettledTurnId?: string | null;
           attention?: AttentionState;
@@ -8291,6 +8313,7 @@ export class AgentManager {
       lastUserMessageAt: options.lastUserMessageAt ?? null,
       lastUsage: options.lastUsage,
       sessionMetrics: options.sessionMetrics,
+      stats: options.stats,
       lastError: options.lastError,
       lastSettledTurnId: options.lastSettledTurnId ?? null,
       attention: resolveInitialAttention(options.attention),
@@ -9088,16 +9111,29 @@ export class AgentManager {
     return event;
   }
 
+  /** Writes the one snapshot field the event carries and republishes the agent. */
+  private onStreamSnapshotFieldUpdated(
+    agent: ActiveManagedAgent,
+    event: AgentSnapshotFieldEvent,
+  ): void {
+    if (event.type === "usage_updated") {
+      agent.lastUsage = event.usage;
+    } else {
+      agent.stats = event.stats;
+    }
+    this.emitState(agent);
+  }
+
   private dispatchStreamEventByType(params: StreamEventDispatch): Promise<void> | undefined {
     const { agent, event, options, isForegroundEvent, eventTurnId, terminalDisposition, flags } =
       params;
+    if (isAgentSnapshotFieldEvent(event)) {
+      this.onStreamSnapshotFieldUpdated(agent, event);
+      return undefined;
+    }
     switch (event.type) {
       case "thread_started":
         this.onStreamThreadStarted(agent);
-        return undefined;
-      case "usage_updated":
-        agent.lastUsage = event.usage;
-        this.emitState(agent);
         return undefined;
       case "session_metrics_updated":
         // Clients read these from the agent snapshot; the event itself is not on the wire.

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useHostQuery } from "@/data/host-query";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
+import { i18n } from "@/i18n/i18next";
 import type { GithubRepositoryChoice } from "./model";
 import { resolveSearch, type SearchResult } from "./search-result";
 
@@ -41,7 +42,7 @@ export function useDirectorySearch(input: {
     retry: false,
     staleTimeMs: 15_000,
   });
-  const failed = search.isError ? "Unable to search folders" : null;
+  const failed = search.isError ? i18n.t("addProjectFlow.ui.errors.searchFolders") : null;
   return useMemo(
     () =>
       resolveSearch({
@@ -78,7 +79,8 @@ export function useGithubRepositorySearch(input: {
         limit: 30,
       });
       let error: string | null = payload.error ?? null;
-      if (!error && payload.available === false) error = "GitHub search is unavailable";
+      if (!error && payload.available === false)
+        error = i18n.t("addProjectFlow.ui.errors.githubUnavailable");
       return {
         hostId,
         query: debouncedQuery,
@@ -91,7 +93,7 @@ export function useGithubRepositorySearch(input: {
     retry: false,
     staleTimeMs: 15_000,
   });
-  const failed = search.isError ? "Unable to search GitHub" : null;
+  const failed = search.isError ? i18n.t("addProjectFlow.ui.errors.searchGithub") : null;
   return useMemo(
     () =>
       resolveSearch({
